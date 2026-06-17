@@ -1,10 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { Fragment, useState } from "react"
 import { toast } from "sonner"
 import {
   AlertTriangle,
   ArrowUpRight,
+  Bell,
   KeyRound,
   Pencil,
   Plus,
@@ -17,10 +18,17 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Button } from "@/components/ui/button"
 import { useConfirm } from "@/components/ui/confirm-dialog"
+import { Badge } from "@/components/ui/badge"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { useCaptchaConfigs, useDashboardSummary, useNotificationChannels } from "@/lib/queries"
 import { apiFetch } from "@/lib/api"
 import { useTriggerRefresh } from "@/lib/refresh-context"
-import { relativeTime } from "@/lib/format"
+import { channelTypeLabel, dateTime, relativeTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { CaptchaFormDialog } from "@/components/monitor/captcha-form-dialog"
 import { NotificationFormDialog } from "@/components/monitor/notification-form-dialog"
@@ -30,6 +38,7 @@ import type {
   NotificationChannel,
   NotificationEvent,
   NotificationChannelType,
+  UpstreamAnnouncement,
 } from "@/lib/api-types"
 
 const eventMeta: Record<NotificationEvent, { icon: LucideIcon; cls: string }> = {
@@ -37,6 +46,7 @@ const eventMeta: Record<NotificationEvent, { icon: LucideIcon; cls: string }> = 
   login_failed: { icon: ShieldX, cls: "text-danger" },
   captcha_failed: { icon: KeyRound, cls: "text-danger" },
   rate_changed: { icon: ArrowUpRight, cls: "text-brand" },
+  announcement: { icon: Bell, cls: "text-brand" },
   monitor_failed: { icon: ShieldX, cls: "text-danger" },
 }
 
@@ -75,6 +85,102 @@ export function AlertFeed() {
         )}
       </CardContent>
     </Card>
+  )
+}
+
+export function UpstreamAnnouncements() {
+  const summary = useDashboardSummary()
+  const [active, setActive] = useState<UpstreamAnnouncement | null>(null)
+  const items = summary.data?.recent_announcements ?? []
+  const channels = summary.data?.channels ?? []
+
+  const channelByID = new Map(channels.map((c) => [c.id, c] as const))
+  const activeChannel = active ? channelByID.get(active.channel_id) : null
+
+  return (
+    <>
+      <Card className="border border-border shadow-none lg:h-100">
+        <CardHeader className="flex shrink-0 flex-row items-center justify-between pb-2">
+          <CardTitle className="text-base font-semibold">{"上游公告"}</CardTitle>
+          <span className="text-xs text-muted-foreground">{items.length > 0 ? `最近 ${items.length} 条` : ""}</span>
+        </CardHeader>
+        <CardContent className="min-h-0 flex-1 px-0">
+          {summary.loading ? (
+            <p className="px-6 py-4 text-xs text-muted-foreground">{"加载中…"}</p>
+          ) : items.length === 0 ? (
+            <p className="px-6 py-4 text-xs text-muted-foreground">{"暂无上游公告"}</p>
+          ) : (
+            <ScrollArea type="hover" className="h-full">
+              <ul className="divide-y divide-border">
+                {items.map((item) => {
+                  const ch = channelByID.get(item.channel_id)
+                  const title = announcementTitle(item)
+                  const when = item.published_at || item.first_seen_at
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="block w-full px-6 py-3 text-left transition-colors hover:bg-muted/40"
+                        onClick={() => setActive(item)}
+                      >
+                        <div className="mb-1.5 flex min-w-0 items-center gap-2">
+                          <span className="truncate text-sm font-medium text-foreground">{title}</span>
+                          {item.type ? (
+                            <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
+                              {item.type}
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <div className="flex min-w-0 items-center justify-between gap-3">
+                          <span className="truncate text-xs text-muted-foreground">
+                            {ch ? `${ch.name} · ${channelTypeLabel(ch.type)}` : `渠道 #${item.channel_id}`}
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground">{relativeTime(when)}</span>
+                        </div>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </ScrollArea>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={active !== null} onOpenChange={(open) => !open && setActive(null)}>
+        <DialogContent className="max-h-[85vh] overflow-hidden sm:max-w-2xl">
+          {active ? (
+            <>
+              <DialogHeader>
+                <DialogTitle className="pr-8 leading-6">{announcementTitle(active)}</DialogTitle>
+              </DialogHeader>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Badge variant="outline">
+                  {activeChannel
+                    ? `${activeChannel.name} · ${channelTypeLabel(activeChannel.type)}`
+                    : `渠道 #${active.channel_id}`}
+                </Badge>
+                {active.type ? <Badge variant="outline">{active.type}</Badge> : null}
+                <span>{dateTime(active.published_at || active.first_seen_at)}</span>
+              </div>
+              <ScrollArea className="max-h-[56vh] rounded-md border border-border">
+                <MarkdownContent content={active.content} />
+              </ScrollArea>
+              {active.link ? (
+                <a
+                  href={active.link}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs text-brand hover:underline"
+                >
+                  {active.link}
+                </a>
+              ) : null}
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 
@@ -393,12 +499,187 @@ function parseSubCount(raw?: string): number {
   }
 }
 
+function announcementTitle(item: UpstreamAnnouncement): string {
+  const title = item.title?.trim()
+  if (title) return title
+  const content = item.content.trim()
+  if (!content) return "上游公告"
+  const chars = Array.from(content)
+  return chars.length > 32 ? `${chars.slice(0, 32).join("")}...` : content
+}
+
+function MarkdownContent({ content }: { content: string }) {
+  const blocks = parseMarkdownBlocks(content)
+  if (blocks.length === 0) {
+    return <div className="p-4 text-sm leading-6 text-muted-foreground">{"—"}</div>
+  }
+  return (
+    <div className="space-y-3 break-words p-4 text-sm leading-6 text-foreground">
+      {blocks.map((block, idx) => {
+        switch (block.type) {
+          case "heading":
+            return (
+              <div key={idx} className={cn("font-semibold text-foreground", block.level === 1 ? "text-lg" : "text-base")}>
+                {renderInlineMarkdown(block.text)}
+              </div>
+            )
+          case "quote":
+            return (
+              <blockquote key={idx} className="border-l-2 border-border pl-3 text-muted-foreground">
+                {renderInlineMarkdown(block.text)}
+              </blockquote>
+            )
+          case "code":
+            return (
+              <pre key={idx} className="overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs leading-5">
+                <code>{block.text}</code>
+              </pre>
+            )
+          case "list":
+            return (
+              <ul key={idx} className="space-y-1 pl-5">
+                {block.items.map((item, itemIdx) => (
+                  <li key={itemIdx} className="list-disc">
+                    {renderInlineMarkdown(item)}
+                  </li>
+                ))}
+              </ul>
+            )
+          default:
+            return <p key={idx}>{renderInlineMarkdown(block.text)}</p>
+        }
+      })}
+    </div>
+  )
+}
+
+type MarkdownBlock =
+  | { type: "heading"; level: number; text: string }
+  | { type: "quote"; text: string }
+  | { type: "code"; text: string }
+  | { type: "list"; items: string[] }
+  | { type: "paragraph"; text: string }
+
+function parseMarkdownBlocks(content: string): MarkdownBlock[] {
+  const lines = content.replace(/\r\n/g, "\n").split("\n")
+  const blocks: MarkdownBlock[] = []
+  let paragraph: string[] = []
+  let list: string[] = []
+  let code: string[] | null = null
+
+  const flushParagraph = () => {
+    const text = paragraph.join("\n").trim()
+    if (text) blocks.push({ type: "paragraph", text })
+    paragraph = []
+  }
+  const flushList = () => {
+    if (list.length > 0) blocks.push({ type: "list", items: list })
+    list = []
+  }
+
+  for (const line of lines) {
+    if (line.trim().startsWith("```")) {
+      flushParagraph()
+      flushList()
+      if (code) {
+        blocks.push({ type: "code", text: code.join("\n") })
+        code = null
+      } else {
+        code = []
+      }
+      continue
+    }
+    if (code) {
+      code.push(line)
+      continue
+    }
+
+    const trimmed = line.trim()
+    if (!trimmed) {
+      flushParagraph()
+      flushList()
+      continue
+    }
+
+    const heading = /^(#{1,6})\s+(.+)$/.exec(trimmed)
+    if (heading) {
+      flushParagraph()
+      flushList()
+      blocks.push({ type: "heading", level: heading[1].length, text: heading[2] })
+      continue
+    }
+
+    const quote = /^>\s?(.+)$/.exec(trimmed)
+    if (quote) {
+      flushParagraph()
+      flushList()
+      blocks.push({ type: "quote", text: quote[1] })
+      continue
+    }
+
+    const bullet = /^[-*+]\s+(.+)$/.exec(trimmed)
+    if (bullet) {
+      flushParagraph()
+      list.push(bullet[1])
+      continue
+    }
+
+    flushList()
+    paragraph.push(line)
+  }
+  flushParagraph()
+  flushList()
+  if (code && code.length > 0) blocks.push({ type: "code", text: code.join("\n") })
+  return blocks
+}
+
+function renderInlineMarkdown(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|https?:\/\/\S+)/g)
+  return parts.map((part, idx) => {
+    if (!part) return null
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code key={idx} className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
+          {part.slice(1, -1)}
+        </code>
+      )
+    }
+    const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part)
+    if (link) {
+      return (
+        <a key={idx} href={link[2]} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+          {link[1]}
+        </a>
+      )
+    }
+    if (/^https?:\/\//.test(part)) {
+      return (
+        <a key={idx} href={part} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+          {part}
+        </a>
+      )
+    }
+    return (
+      <Fragment key={idx}>
+        {part.split("\n").map((line, lineIdx, arr) => (
+          <Fragment key={lineIdx}>
+            {line}
+            {lineIdx < arr.length - 1 ? <br /> : null}
+          </Fragment>
+        ))}
+      </Fragment>
+    )
+  })
+}
+
 export function BottomPanels() {
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
       <AlertFeed />
-      <CaptchaStatus />
-      <NotificationStatus />
+      <UpstreamAnnouncements />
     </div>
   )
 }

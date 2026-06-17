@@ -276,6 +276,36 @@ func TestListAPIKeyGroups(t *testing.T) {
 	}
 }
 
+func TestGetAnnouncements(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/announcements", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer token" {
+			t.Fatalf("authorization = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"code":0,"message":"success","data":[{"id":9,"title":"维护公告","content":"今晚维护","notify_mode":"popup","created_at":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T04:04:05Z"}]}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	items, err := c.GetAnnouncements(context.Background(), &connector.Channel{SiteURL: srv.URL}, &connector.AuthSession{AccessToken: "token"})
+	if err != nil {
+		t.Fatalf("GetAnnouncements: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("items len = %d, want 1", len(items))
+	}
+	if items[0].SourceKey != "9" || items[0].Title != "维护公告" || items[0].Type != "popup" {
+		t.Fatalf("item = %#v", items[0])
+	}
+	if items[0].PublishedAt == nil || items[0].PublishedAt.Format("2006-01-02T15:04:05Z") != "2026-01-02T03:04:05Z" {
+		t.Fatalf("published at = %#v", items[0].PublishedAt)
+	}
+	if items[0].SourceUpdatedAt == nil || items[0].SourceUpdatedAt.Format("2006-01-02T15:04:05Z") != "2026-01-02T04:04:05Z" {
+		t.Fatalf("updated at = %#v", items[0].SourceUpdatedAt)
+	}
+}
+
 func TestCreateUpdateDeleteRevealAPIKey(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/keys", func(w http.ResponseWriter, r *http.Request) {

@@ -88,6 +88,7 @@ func main() {
 	authSessions := storage.NewAuthSessions(db)
 	captchas := storage.NewCaptchas(db)
 	notifies := storage.NewNotifications(db)
+	announcements := storage.NewUpstreamAnnouncements(db)
 	rates := storage.NewRates(db)
 	monLogs := storage.NewMonitorLogs(db)
 
@@ -98,7 +99,7 @@ func main() {
 		BalanceLowCooldown: time.Duration(cfg.Notifications.BalanceLowCooldownMinutes) * time.Minute,
 		SendMaxAttempts:    cfg.Notifications.SendMaxAttempts,
 	})
-	monitorSvc := monitor.NewService(channels, rates, monLogs, channelSvc, dispatcher, log)
+	monitorSvc := monitor.NewService(channels, announcements, rates, monLogs, channelSvc, dispatcher, log)
 
 	schedulerFactory := func(scfg config.SchedulerConfig) *scheduler.Scheduler {
 		return scheduler.New(scfg, monitorSvc, monLogs, rates, notifies, log)
@@ -145,6 +146,7 @@ func main() {
 		Sessions:   authSessions,
 		Captchas:   captchas,
 		Notifies:   notifies,
+		Announcements: announcements,
 		Rates:      rates,
 		MonLogs:    monLogs,
 		ChannelSvc: channelSvc,

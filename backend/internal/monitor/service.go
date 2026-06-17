@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/worryzyy/upstream-hub/internal/channel"
@@ -16,16 +17,18 @@ import (
 
 // Service 监控扫描服务。
 type Service struct {
-	channels    *storage.Channels
-	rates       *storage.Rates
-	monitorLogs *storage.MonitorLogs
-	channelSvc  *channel.Service
-	dispatcher  *notify.Dispatcher
-	log         *slog.Logger
+	channels      *storage.Channels
+	announcements *storage.UpstreamAnnouncements
+	rates         *storage.Rates
+	monitorLogs   *storage.MonitorLogs
+	channelSvc    *channel.Service
+	dispatcher    *notify.Dispatcher
+	log           *slog.Logger
 }
 
 func NewService(
 	channels *storage.Channels,
+	announcements *storage.UpstreamAnnouncements,
 	rates *storage.Rates,
 	monitorLogs *storage.MonitorLogs,
 	channelSvc *channel.Service,
@@ -33,12 +36,13 @@ func NewService(
 	log *slog.Logger,
 ) *Service {
 	return &Service{
-		channels:    channels,
-		rates:       rates,
-		monitorLogs: monitorLogs,
-		channelSvc:  channelSvc,
-		dispatcher:  dispatcher,
-		log:         log,
+		channels:      channels,
+		announcements: announcements,
+		rates:         rates,
+		monitorLogs:   monitorLogs,
+		channelSvc:    channelSvc,
+		dispatcher:    dispatcher,
+		log:           log,
 	}
 }
 
@@ -137,7 +141,7 @@ func (s *Service) RefreshBalance(ctx context.Context, c *storage.Channel) error 
 		_ = s.dispatcher.Dispatch(ctx, notify.Message{
 			Event:     storage.EventBalanceLow,
 			ChannelID: c.ID,
-			Subject:   fmt.Sprintf("[upstream-hub] %s 余额低于阈值", c.Name),
+			Subject:   fmt.Sprintf("%s 余额低于阈值", c.Name),
 			Body:      body,
 		})
 	}
@@ -215,6 +219,9 @@ func (s *Service) RefreshRates(ctx context.Context, c *storage.Channel) error {
 	if len(changes) > 0 {
 		_ = s.dispatcher.DispatchRateBatch(ctx, c, changes)
 	}
+	if err := s.syncAnnouncements(ctx, c, resolved, conn, session); err != nil {
+		s.log.Warn("sync announcements failed", "channel", c.Name, "err", err)
+	}
 	progress.OK(ctx, progress.StageRates, fmt.Sprintf("拉到 %d 个分组", len(results)),
 		map[string]any{"count": len(results)})
 	return nil
@@ -240,9 +247,99 @@ func (s *Service) notifyError(ctx context.Context, c *storage.Channel, event sto
 	_ = s.dispatcher.Dispatch(ctx, notify.Message{
 		Event:     event,
 		ChannelID: c.ID,
-		Subject:   fmt.Sprintf("[upstream-hub] %s %s", c.Name, subject),
+		Subject:   fmt.Sprintf("%s %s", c.Name, subject),
 		Body:      err.Error(),
 	})
+}
+
+func (s *Service) syncAnnouncements(ctx context.Context, c *storage.Channel, resolved *connector.Channel, conn connector.Connector, session *connector.AuthSession) error {
+	if s.announcements == nil {
+		return nil
+	}
+	items, err := conn.GetAnnouncements(ctx, resolved, session)
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	records := make([]storage.UpstreamAnnouncement, 0, len(items))
+	for _, item := range items {
+		records = append(records, storage.UpstreamAnnouncement{
+			ChannelID:       c.ID,
+			SourceKey:       item.SourceKey,
+			Title:           item.Title,
+			Content:         item.Content,
+			Type:            item.Type,
+			Link:            item.Link,
+			PublishedAt:     item.PublishedAt,
+			SourceUpdatedAt: item.SourceUpdatedAt,
+		})
+	}
+	existingCount, err := s.announcements.CountByChannel(c.ID)
+	if err != nil {
+		return err
+	}
+	newRecords, err := s.announcements.Sync(c.ID, records)
+	if err != nil {
+		return err
+	}
+	if existingCount == 0 {
+		return nil
+	}
+	for i := range newRecords {
+		rec := newRecords[i]
+		_ = s.dispatcher.Dispatch(ctx, notify.Message{
+			Event:     storage.EventAnnouncement,
+			ChannelID: c.ID,
+			Subject:   announcementSubject(c, rec),
+			Body:      announcementBody(c, rec),
+			Extra: map[string]any{
+				"announcement_id": rec.ID,
+				"source_key":      rec.SourceKey,
+				"title":           rec.Title,
+				"type":            rec.Type,
+				"link":            rec.Link,
+			},
+		})
+	}
+	return nil
+}
+
+func announcementSubject(c *storage.Channel, a storage.UpstreamAnnouncement) string {
+	title := strings.TrimSpace(a.Title)
+	if title == "" {
+		title = strings.TrimSpace(a.Content)
+	}
+	if title == "" {
+		title = "上游公告"
+	}
+	if len([]rune(title)) > 40 {
+		title = string([]rune(title)[:40])
+	}
+	return fmt.Sprintf("%s 公告 · %s", c.Name, title)
+}
+
+func announcementBody(c *storage.Channel, a storage.UpstreamAnnouncement) string {
+	var b strings.Builder
+	if a.Content != "" {
+		b.WriteString(a.Content)
+	}
+	if a.Link != "" {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("来源：")
+		b.WriteString(a.Link)
+	}
+	if a.PublishedAt != nil {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("发布时间：")
+		b.WriteString(a.PublishedAt.Format("2006-01-02 15:04"))
+	}
+	return b.String()
 }
 
 func errString(err error) string {

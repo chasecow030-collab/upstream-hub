@@ -68,6 +68,17 @@ type RateResult struct {
 	CompletionRatio float64
 }
 
+// AnnouncementResult 一条从上游同步到的公告。
+type AnnouncementResult struct {
+	SourceKey       string
+	Title           string
+	Content         string
+	Type            string
+	Link            string
+	PublishedAt     *time.Time
+	SourceUpdatedAt *time.Time
+}
+
 // RedeemResult 一次兑换的统一结果。
 type RedeemResult struct {
 	Message        string   `json:"message"`
@@ -230,6 +241,7 @@ type Connector interface {
 	GetBalance(ctx context.Context, channel *Channel, session *AuthSession) (*BalanceResult, error)
 	GetCosts(ctx context.Context, channel *Channel, session *AuthSession) (*CostResult, error)
 	GetRates(ctx context.Context, channel *Channel, session *AuthSession) ([]RateResult, error)
+	GetAnnouncements(ctx context.Context, channel *Channel, session *AuthSession) ([]AnnouncementResult, error)
 	RedeemCode(ctx context.Context, channel *Channel, session *AuthSession, code string) (*RedeemResult, error)
 	GetRechargeInfo(ctx context.Context, channel *Channel, session *AuthSession) (*RechargeInfo, error)
 	CreateRecharge(ctx context.Context, channel *Channel, session *AuthSession, req RechargeRequest) (*RechargeLaunch, error)

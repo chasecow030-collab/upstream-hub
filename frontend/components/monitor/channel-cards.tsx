@@ -122,7 +122,7 @@ function InlineRates({ channelID }: { channelID: number }) {
         ) : null}
       </div>
 
-      <div className="relative">
+      <div className="relative min-h-16">
         <div
           ref={chipBoxRef}
           className={cn(

@@ -155,8 +155,8 @@ export function useNotificationLogs(limit = 20) {
   return useApi<NotificationLog[]>(`/notifications/logs?limit=${limit}`)
 }
 
-export function useCaptchaConfigs() {
-  return useApi<CaptchaConfig[]>("/captcha-configs")
+export function useCaptchaConfigs(enabled = true) {
+  return useApi<CaptchaConfig[]>(enabled ? "/captcha-configs" : null)
 }
 
 export function useSystemConfig() {

@@ -42,6 +42,7 @@ func TestDashboardSummaryIncludesCosts(t *testing.T) {
 	channels := storage.NewChannels(db)
 	notifies := storage.NewNotifications(db)
 	rates := storage.NewRates(db)
+	announcements := storage.NewUpstreamAnnouncements(db)
 
 	balance1 := 20.0
 	today1 := 1.25
@@ -76,13 +77,23 @@ func TestDashboardSummaryIncludesCosts(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create channel2: %v", err)
 	}
+	if _, err := announcements.Sync(1, []storage.UpstreamAnnouncement{{
+		ChannelID:   1,
+		SourceKey:   "ann-1",
+		Title:       "公告",
+		Content:     "维护通知",
+		FirstSeenAt: time.Now(),
+	}}); err != nil {
+		t.Fatalf("sync announcements: %v", err)
+	}
 
 	r := gin.New()
 	api := r.Group("/api")
 	registerDashboard(api, &Deps{
-		Channels: channels,
-		Notifies: notifies,
-		Rates:    rates,
+		Channels:      channels,
+		Notifies:      notifies,
+		Announcements: announcements,
+		Rates:         rates,
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/dashboard/summary", nil)
@@ -97,7 +108,10 @@ func TestDashboardSummaryIncludesCosts(t *testing.T) {
 		Data struct {
 			TodayTotalCost float64 `json:"today_total_cost"`
 			TotalCost      float64 `json:"total_cost"`
-			Channels       []struct {
+			Announcements  []struct {
+				SourceKey string `json:"source_key"`
+			} `json:"recent_announcements"`
+			Channels []struct {
 				TodayCost float64 `json:"today_cost"`
 				TotalCost float64 `json:"total_cost"`
 			} `json:"channels"`
@@ -114,6 +128,9 @@ func TestDashboardSummaryIncludesCosts(t *testing.T) {
 	}
 	if len(resp.Data.Channels) != 2 {
 		t.Fatalf("channels len = %d, want 2", len(resp.Data.Channels))
+	}
+	if len(resp.Data.Announcements) != 1 || resp.Data.Announcements[0].SourceKey != "ann-1" {
+		t.Fatalf("announcements = %#v", resp.Data.Announcements)
 	}
 }
 
@@ -258,7 +275,6 @@ func TestSyncAllChannelsEmitsChannelMetadata(t *testing.T) {
 }
 
 type stubMonitor struct{}
-
 
 func (s *stubMonitor) RefreshBalance(ctx context.Context, c *storage.Channel) error {
 	progress.OK(ctx, progress.StageBalance, "ok")

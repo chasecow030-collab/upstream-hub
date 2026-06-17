@@ -106,7 +106,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const refresh = useTriggerRefresh()
-  const captchas = useCaptchaConfigs()
+  const captchas = useCaptchaConfigs(open)
 
   // 打开 / 切换目标渠道时重置表单。
   useEffect(() => {

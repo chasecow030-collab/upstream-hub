@@ -27,6 +27,7 @@ export type MonitorJob = "login" | "balance" | "rates"
 export type NotificationEvent =
   | "balance_low"
   | "rate_changed"
+  | "announcement"
   | "login_failed"
   | "captcha_failed"
   | "monitor_failed"
@@ -118,6 +119,19 @@ export interface NotificationLog {
   sent_at: string
 }
 
+export interface UpstreamAnnouncement {
+  id: number
+  channel_id: number
+  source_key: string
+  title?: string
+  content: string
+  type?: string
+  link?: string
+  published_at?: string | null
+  source_updated_at?: string | null
+  first_seen_at: string
+}
+
 export interface MonitorLog {
   id: number
   channel_id: number
@@ -157,6 +171,7 @@ export interface DashboardSummary {
   channels: DashboardChannelStat[]
   recent_rate_changes: RateChangeLog[]
   recent_notification_logs: NotificationLog[]
+  recent_announcements: UpstreamAnnouncement[]
 }
 
 export interface BalanceTrendPoint {

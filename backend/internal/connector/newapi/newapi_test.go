@@ -199,6 +199,78 @@ func TestListAPIKeyGroups(t *testing.T) {
 	}
 }
 
+func TestGetAnnouncements(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"announcements":[{"id":12,"title":"平台公告","content":"维护通知","type":"warning","publishDate":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T04:04:05Z"}]}}`))
+	})
+	mux.HandleFunc("/api/notice", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"message":"","data":"站点公告"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	items, err := c.GetAnnouncements(context.Background(), &connector.Channel{SiteURL: srv.URL}, &connector.AuthSession{})
+	if err != nil {
+		t.Fatalf("GetAnnouncements: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("items len = %d, want 2", len(items))
+	}
+	if items[0].SourceKey != "id:12" || items[0].Title != "平台公告" || items[0].Type != "warning" {
+		t.Fatalf("first item = %#v", items[0])
+	}
+	if !strings.HasPrefix(items[1].SourceKey, "hash:") || items[1].Content != "站点公告" {
+		t.Fatalf("second item = %#v", items[1])
+	}
+}
+
+func TestGetAnnouncementsFromNoticeOnly(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"announcements":[]}}`))
+	})
+	mux.HandleFunc("/api/notice", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"message":"","data":"文本公告"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	items, err := c.GetAnnouncements(context.Background(), &connector.Channel{SiteURL: srv.URL}, &connector.AuthSession{})
+	if err != nil {
+		t.Fatalf("GetAnnouncements: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("items len = %d, want 1", len(items))
+	}
+	if !strings.HasPrefix(items[0].SourceKey, "hash:") || items[0].Content != "文本公告" {
+		t.Fatalf("item = %#v", items[0])
+	}
+}
+
+func TestGetAnnouncementsEmpty(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"announcements":[]}}`))
+	})
+	mux.HandleFunc("/api/notice", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"message":"","data":""}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	items, err := c.GetAnnouncements(context.Background(), &connector.Channel{SiteURL: srv.URL}, &connector.AuthSession{})
+	if err != nil {
+		t.Fatalf("GetAnnouncements: %v", err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("items len = %d, want 0", len(items))
+	}
+}
+
 func TestSearchAPIKeys(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/token/search", func(w http.ResponseWriter, r *http.Request) {

@@ -231,6 +231,61 @@ func TestTryClaimCooldownConcurrent(t *testing.T) {
 	}
 }
 
+func TestUpstreamAnnouncementsSyncDedupes(t *testing.T) {
+	db := openTestDB(t)
+	announcements := NewUpstreamAnnouncements(db)
+
+	now := time.Now()
+	items := []UpstreamAnnouncement{
+		{SourceKey: "a", Title: "A", Content: "one", FirstSeenAt: now},
+		{SourceKey: "a", Title: "A2", Content: "dup", FirstSeenAt: now.Add(time.Second)},
+	}
+	newItems, err := announcements.Sync(1, items)
+	if err != nil {
+		t.Fatalf("sync announcements: %v", err)
+	}
+	if len(newItems) != 1 {
+		t.Fatalf("new items = %d, want 1", len(newItems))
+	}
+
+	exists, err := announcements.Exists(1, "a")
+	if err != nil {
+		t.Fatalf("exists: %v", err)
+	}
+	if !exists {
+		t.Fatal("expected announcement to exist")
+	}
+}
+
+func TestUpstreamAnnouncementsListLatest(t *testing.T) {
+	db := openTestDB(t)
+	announcements := NewUpstreamAnnouncements(db)
+
+	now := time.Now()
+	for i := 0; i < 3; i++ {
+		item := UpstreamAnnouncement{
+			ChannelID:   1,
+			SourceKey:   string(rune('a' + i)),
+			Content:     "body",
+			FirstSeenAt: now.Add(time.Duration(i) * time.Minute),
+		}
+		if err := db.Create(&item).Error; err != nil {
+			t.Fatalf("create announcement: %v", err)
+		}
+	}
+
+	list, err := announcements.ListLatest(2)
+	if err != nil {
+		t.Fatalf("list latest: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("list len = %d, want 2", len(list))
+	}
+	if list[0].SourceKey != "c" || list[1].SourceKey != "b" {
+		t.Fatalf("unexpected order: %#v", list)
+	}
+}
+
 func TestUpdateCosts(t *testing.T) {
 	db := openTestDB(t)
 	channels := NewChannels(db)

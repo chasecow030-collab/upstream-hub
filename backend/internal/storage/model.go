@@ -135,6 +135,24 @@ type RateChangeLog struct {
 
 func (RateChangeLog) TableName() string { return "rate_change_logs" }
 
+// UpstreamAnnouncement 保存从上游渠道同步到的公告。
+type UpstreamAnnouncement struct {
+	ID              uint       `gorm:"primaryKey" json:"id"`
+	ChannelID       uint       `gorm:"not null;uniqueIndex:idx_announcement_chan_source;index" json:"channel_id"`
+	SourceKey       string     `gorm:"size:512;not null;uniqueIndex:idx_announcement_chan_source" json:"source_key"`
+	Title           string     `gorm:"size:512" json:"title,omitempty"`
+	Content         string     `gorm:"type:text;not null" json:"content"`
+	Type            string     `gorm:"size:64" json:"type,omitempty"`
+	Link            string     `gorm:"size:512" json:"link,omitempty"`
+	PublishedAt     *time.Time `json:"published_at,omitempty"`
+	SourceUpdatedAt *time.Time `json:"source_updated_at,omitempty"`
+	FirstSeenAt     time.Time  `gorm:"not null;index" json:"first_seen_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+}
+
+func (UpstreamAnnouncement) TableName() string { return "upstream_announcements" }
+
 // BalanceSnapshot 周期性余额采样，用于图表展示。
 type BalanceSnapshot struct {
 	ID        uint      `gorm:"primaryKey" json:"id"`
@@ -192,6 +210,7 @@ type NotificationEvent string
 const (
 	EventBalanceLow    NotificationEvent = "balance_low"
 	EventRateChanged   NotificationEvent = "rate_changed"
+	EventAnnouncement  NotificationEvent = "announcement"
 	EventLoginFailed   NotificationEvent = "login_failed"
 	EventCaptchaFailed NotificationEvent = "captcha_failed"
 	EventMonitorFailed NotificationEvent = "monitor_failed"

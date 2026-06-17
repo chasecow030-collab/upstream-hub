@@ -159,7 +159,7 @@ func testNotify(c *gin.Context, d *Deps) {
 		return
 	}
 	msg := notify.Message{
-		Subject: "[upstream-hub] 测试通知",
+		Subject: "测试通知",
 		Body:    "这是一条来自 upstream-hub 的测试消息。",
 	}
 	if err := d.Dispatcher.Send(c.Request.Context(), ch, msg); err != nil {

@@ -3,12 +3,15 @@ package newapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -226,6 +229,61 @@ func (c *Client) GetRates(ctx context.Context, ch *connector.Channel, session *c
 		})
 	}
 	return out, nil
+}
+
+func (c *Client) GetAnnouncements(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) ([]connector.AnnouncementResult, error) {
+	site := strings.TrimRight(ch.SiteURL, "/")
+	var items []connector.AnnouncementResult
+
+	if body, err := c.getJSON(ctx, site+"/api/status", nil); err == nil {
+		var status struct {
+			Announcements []struct {
+				ID              any             `json:"id"`
+				Title           string          `json:"title"`
+				Content         string          `json:"content"`
+				Type            string          `json:"type"`
+				Link            string          `json:"link"`
+				PublishDate     string          `json:"publishDate"`
+				PublishedAt     string          `json:"published_at"`
+				CreatedAt       string          `json:"created_at"`
+				UpdatedAt       string          `json:"updated_at"`
+				SourceUpdatedAt string          `json:"source_updated_at"`
+				Extra           json.RawMessage `json:"extra"`
+			} `json:"announcements"`
+		}
+		if err := json.Unmarshal(body, &status); err == nil {
+			for _, a := range status.Announcements {
+				publishedAt := parseAnnouncementTime(a.PublishDate, a.PublishedAt, a.CreatedAt)
+				updatedAt := parseAnnouncementTime(a.SourceUpdatedAt, a.UpdatedAt)
+				items = append(items, connector.AnnouncementResult{
+					SourceKey:       newAPIAnnouncementSourceKey(a.ID, a.Title, a.Content, a.Type, a.PublishDate, a.PublishedAt, a.CreatedAt, a.UpdatedAt),
+					Title:           strings.TrimSpace(a.Title),
+					Content:         strings.TrimSpace(a.Content),
+					Type:            strings.TrimSpace(a.Type),
+					Link:            strings.TrimSpace(a.Link),
+					PublishedAt:     publishedAt,
+					SourceUpdatedAt: updatedAt,
+				})
+			}
+		}
+	}
+
+	if body, err := c.getRaw(ctx, site+"/api/notice", nil); err == nil {
+		var wrapped newapiResp
+		if err := json.Unmarshal(body, &wrapped); err == nil && wrapped.Success {
+			text := strings.TrimSpace(newAPIStringFromRaw(wrapped.Data))
+			if text != "" {
+				items = append(items, connector.AnnouncementResult{
+					SourceKey: hashAnnouncementKey("notice", text),
+					Title:     "公告",
+					Content:   text,
+					Type:      "notice",
+				})
+			}
+		}
+	}
+
+	return dedupeAnnouncements(items), nil
 }
 
 func (c *Client) RedeemCode(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, code string) (*connector.RedeemResult, error) {
@@ -700,6 +758,102 @@ func joinCookies(cookies []*http.Cookie) string {
 		parts = append(parts, c.Name+"="+c.Value)
 	}
 	return strings.Join(parts, "; ")
+}
+
+func parseAnnouncementTime(values ...string) *time.Time {
+	for _, raw := range values {
+		raw = strings.TrimSpace(raw)
+		if raw == "" || raw == "0" {
+			continue
+		}
+		if t, ok := parseFlexibleTime(raw); ok {
+			return &t
+		}
+	}
+	return nil
+}
+
+func parseFlexibleTime(raw string) (time.Time, bool) {
+	if raw == "" {
+		return time.Time{}, false
+	}
+	layouts := []string{
+		time.RFC3339,
+		time.RFC3339Nano,
+		"2006-01-02 15:04:05",
+		"2006-01-02 15:04",
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t, true
+		}
+	}
+	if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		switch {
+		case n > 1e12:
+			return time.UnixMilli(n), true
+		case n > 1e9:
+			return time.Unix(n, 0), true
+		}
+	}
+	return time.Time{}, false
+}
+
+func newAPIAnnouncementSourceKey(id any, parts ...string) string {
+	if id != nil {
+		switch v := id.(type) {
+		case string:
+			if s := strings.TrimSpace(v); s != "" {
+				return "id:" + s
+			}
+		case float64:
+			if v != 0 {
+				return "id:" + strconv.FormatInt(int64(v), 10)
+			}
+		default:
+			s := strings.TrimSpace(fmt.Sprint(v))
+			if s != "" && s != "<nil>" && s != "0" {
+				return "id:" + s
+			}
+		}
+	}
+	return hashAnnouncementKey(parts...)
+}
+
+func hashAnnouncementKey(parts ...string) string {
+	h := sha256.New()
+	for _, p := range parts {
+		h.Write([]byte(strings.TrimSpace(p)))
+		h.Write([]byte{0})
+	}
+	return "hash:" + hex.EncodeToString(h.Sum(nil))
+}
+
+func dedupeAnnouncements(items []connector.AnnouncementResult) []connector.AnnouncementResult {
+	if len(items) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(items))
+	out := make([]connector.AnnouncementResult, 0, len(items))
+	for _, item := range items {
+		key := strings.TrimSpace(item.SourceKey)
+		if key == "" {
+			key = hashAnnouncementKey(item.Title, item.Content, item.Type, item.Link)
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		item.SourceKey = key
+		out = append(out, item)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].PublishedAt == nil || out[j].PublishedAt == nil {
+			return i < j
+		}
+		return out[i].PublishedAt.After(*out[j].PublishedAt)
+	})
+	return out
 }
 
 func (c *Client) newAPIGroupMap(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) (map[string]connector.APIKeyGroup, error) {

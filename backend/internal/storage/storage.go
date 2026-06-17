@@ -121,6 +121,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&CaptchaConfig{},
 		&RateSnapshot{},
 		&RateChangeLog{},
+		&UpstreamAnnouncement{},
 		&BalanceSnapshot{},
 		&CostSnapshot{},
 		&NotificationChannel{},

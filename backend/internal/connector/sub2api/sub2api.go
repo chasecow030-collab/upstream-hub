@@ -3,6 +3,8 @@ package sub2api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -186,6 +188,47 @@ func (c *Client) GetRates(ctx context.Context, ch *connector.Channel, session *c
 			ModelName:   g.Name,
 			Description: g.Description,
 			Ratio:       rate,
+		})
+	}
+	return out, nil
+}
+
+func (c *Client) GetAnnouncements(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) ([]connector.AnnouncementResult, error) {
+	body, err := c.getJSON(ctx, strings.TrimRight(ch.SiteURL, "/")+"/api/v1/announcements", session)
+	if err != nil {
+		return nil, fmt.Errorf("sub2api announcements: %w", err)
+	}
+	var raw []struct {
+		ID         int64  `json:"id"`
+		Title      string `json:"title"`
+		Content    string `json:"content"`
+		NotifyMode string `json:"notify_mode"`
+		StartsAt   string `json:"starts_at"`
+		EndsAt     string `json:"ends_at"`
+		CreatedAt  string `json:"created_at"`
+		UpdatedAt  string `json:"updated_at"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("sub2api announcements decode: %w", err)
+	}
+	out := make([]connector.AnnouncementResult, 0, len(raw))
+	for _, a := range raw {
+		if a.ID == 0 && strings.TrimSpace(a.Content) == "" && strings.TrimSpace(a.Title) == "" {
+			continue
+		}
+		publishedAt := parseAnnouncementTime(a.StartsAt, a.CreatedAt)
+		updatedAt := parseAnnouncementTime(a.UpdatedAt)
+		sourceKey := strconv.FormatInt(a.ID, 10)
+		if a.ID == 0 {
+			sourceKey = hashAnnouncementKey(a.Title, a.Content, a.CreatedAt, a.UpdatedAt)
+		}
+		out = append(out, connector.AnnouncementResult{
+			SourceKey:       sourceKey,
+			Title:           strings.TrimSpace(a.Title),
+			Content:         strings.TrimSpace(a.Content),
+			Type:            strings.TrimSpace(a.NotifyMode),
+			PublishedAt:     publishedAt,
+			SourceUpdatedAt: updatedAt,
 		})
 	}
 	return out, nil
@@ -833,6 +876,51 @@ func safeStringSlice(in []string) []string {
 		return []string{}
 	}
 	return in
+}
+
+func parseAnnouncementTime(values ...string) *time.Time {
+	for _, raw := range values {
+		raw = strings.TrimSpace(raw)
+		if raw == "" || raw == "0" {
+			continue
+		}
+		if t, ok := parseFlexibleTime(raw); ok {
+			return &t
+		}
+	}
+	return nil
+}
+
+func parseFlexibleTime(raw string) (time.Time, bool) {
+	layouts := []string{
+		time.RFC3339,
+		time.RFC3339Nano,
+		"2006-01-02 15:04:05",
+		"2006-01-02 15:04",
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return t, true
+		}
+	}
+	if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		switch {
+		case n > 1e12:
+			return time.UnixMilli(n), true
+		case n > 1e9:
+			return time.Unix(n, 0), true
+		}
+	}
+	return time.Time{}, false
+}
+
+func hashAnnouncementKey(parts ...string) string {
+	h := sha256.New()
+	for _, p := range parts {
+		h.Write([]byte(strings.TrimSpace(p)))
+		h.Write([]byte{0})
+	}
+	return "hash:" + hex.EncodeToString(h.Sum(nil))
 }
 
 func (c *Client) sub2APIGroupMap(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) (map[int64]connector.APIKeyGroup, error) {
