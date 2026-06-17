@@ -12,6 +12,11 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { apiFetch } from "@/lib/api"
 import { channelTypeLabel, dateTime, decimal } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -138,36 +143,136 @@ export function ChannelSubscriptionUsageSummary({ channel }: { channel: Channel 
   ].filter((item): item is { label: string; value: ChannelSubscriptionUsageWindow } => !!item.value)
 
   return (
-    <div className="mt-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-[11px] font-medium text-foreground">订阅用量</p>
+    <div className="mt-3 rounded-lg border border-border bg-muted/20 px-3 py-2">
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium leading-none text-foreground">订阅用量</p>
+          {!loading && items.length ? (
+            <p className="mt-1 text-[10px] leading-none text-muted-foreground">{items.length} 个订阅</p>
+          ) : null}
+        </div>
         {loading ? (
           <Loader2 className="size-3 animate-spin text-muted-foreground" />
-        ) : (
-          <span className="text-[11px] text-muted-foreground">{items.length ? `${items.length} 个订阅` : "—"}</span>
-        )}
+        ) : stats.length ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {stats.map((item) => (
+              <span key={item.label} className="rounded-md bg-background px-1.5 py-1 text-[10px] font-medium text-foreground">
+                {item.label.replace("剩余", "")} {decimal(item.value.remaining_percent, 0)}%
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
       {error ? (
-        <p className="break-all text-[11px] text-danger">{error}</p>
+        <p className="mt-1 truncate text-[11px] text-danger" title={error}>{error}</p>
       ) : loading && !usage ? (
-        <p className="text-[11px] text-muted-foreground">加载中…</p>
+        <p className="mt-1 text-[11px] text-muted-foreground">加载中…</p>
       ) : !items.length ? (
-        <p className="text-[11px] text-muted-foreground">暂无生效订阅</p>
-      ) : stats.length ? (
-        <div className="grid grid-cols-3 gap-1.5">
-          {stats.map((item) => (
-            <div key={item.label} className="rounded-md bg-background px-2 py-1.5">
-              <p className="text-[10px] text-muted-foreground">{item.label}</p>
-              <p className="mt-0.5 text-xs font-semibold text-foreground">
-                {decimal(item.value.remaining_percent, 1)}%
-              </p>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="text-[11px] text-muted-foreground">当前订阅不限用量</p>
-      )}
+        <p className="mt-1 text-[11px] text-muted-foreground">暂无生效订阅</p>
+      ) : !stats.length ? (
+        <p className="mt-1 text-[11px] text-muted-foreground">当前订阅不限用量</p>
+      ) : null}
     </div>
+  )
+}
+
+export function ChannelSubscriptionUsageMetricTiles({ channel }: { channel: Channel }) {
+  const supported = channel.type === "sub2api"
+  const enabled = supported && !!channel.subscription_enabled
+  const [loading, setLoading] = useState(false)
+  const [usage, setUsage] = useState<ChannelSubscriptionUsageInfo | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+
+  useEffect(() => {
+    if (!enabled) return
+    let cancelled = false
+    setLoading(true)
+    apiFetch<unknown>(`/channels/${channel.id}/subscription-usage`)
+      .then((data) => {
+        if (!cancelled) setUsage(normalizeSubscriptionUsageInfo(data))
+      })
+      .catch(() => {
+        if (!cancelled) setUsage(null)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [channel.id, enabled])
+
+  const items = usage?.items ?? []
+  const stats = [
+    { label: "日", value: lowestWindow(items, "daily") },
+    { label: "周", value: lowestWindow(items, "weekly") },
+    { label: "月", value: lowestWindow(items, "monthly") },
+  ].filter((item): item is { label: string; value: ChannelSubscriptionUsageWindow } => !!item.value)
+  const lowest = stats.reduce<ChannelSubscriptionUsageWindow | null>((current, item) => {
+    if (!current || item.value.remaining_percent < current.remaining_percent) return item.value
+    return current
+  }, null)
+  const subscriptionText = !supported ? "不支持" : !enabled ? "未启用" : loading && !usage ? "加载中" : `${items.length} 个`
+  const usageText = !supported || !enabled ? "—" : loading && !usage ? "加载中" : lowest ? `${decimal(lowest.remaining_percent, 0)}%` : "不限"
+  const hasSubscriptions = items.length > 0
+
+  return (
+    <>
+      <div className="col-span-2 flex h-16 min-w-0 flex-col justify-between rounded-md border border-border bg-muted/20 px-2.5 py-2">
+        <div className="flex items-center">
+          <span className="text-[10px] leading-none text-muted-foreground">订阅 / {subscriptionText}</span>
+        </div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {stats.length ? (
+            <>
+              {stats.map((item) => (
+                <Tooltip key={item.label} delayDuration={150}>
+                  <TooltipTrigger asChild>
+                    <span className="truncate rounded bg-background px-1.5 py-1 text-center text-[10px] font-medium text-foreground">
+                      {item.label} {decimal(item.value.remaining_percent, 0)}%
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="text-xs">
+                    已用 ${decimal(item.value.used_usd, 2)} / 限制 ${decimal(item.value.limit_usd, 2)}
+                  </TooltipContent>
+                </Tooltip>
+              ))}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-auto min-w-0 px-1 text-[10px]"
+                disabled={!enabled}
+                onClick={() => setDialogOpen(true)}
+              >
+                用量
+              </Button>
+            </>
+          ) : (
+            <>
+              <span className="col-span-3 truncate text-[10px] text-muted-foreground">
+                {enabled && !loading && !hasSubscriptions ? "未订阅" : enabled ? `订阅用量 ${usageText}` : "订阅用量未启用"}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-auto min-w-0 px-1 text-[10px]"
+                disabled={!enabled}
+                onClick={() => setDialogOpen(true)}
+              >
+                用量
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+      <ChannelSubscriptionUsageDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        channel={channel}
+      />
+    </>
   )
 }
 

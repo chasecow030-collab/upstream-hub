@@ -7,7 +7,6 @@ import {
   ChevronDown,
   CreditCard,
   KeyRound,
-  LineChart,
   Loader2,
   LogIn,
   Pause,
@@ -30,7 +29,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog"
 import { useChannels, useChannelRates } from "@/lib/queries"
 import { apiFetch } from "@/lib/api"
 import { useTriggerRefresh } from "@/lib/refresh-context"
-import { channelTypeLabel, money, relativeTime } from "@/lib/format"
+import { channelTypeLabel, decimal, money, relativeTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { syncAllChannelsStream, syncChannelStream, testLoginStream, type ProgressEvent } from "@/lib/sync-stream"
 import type { Channel, ChannelRedeemResult } from "@/lib/api-types"
@@ -39,8 +38,7 @@ import { ChannelRedeemDialog } from "@/components/monitor/channel-redeem-dialog"
 import { ChannelRechargeDialog } from "@/components/monitor/channel-recharge-dialog"
 import { ChannelAPIKeysDialog } from "@/components/monitor/channel-api-keys-dialog"
 import {
-  ChannelSubscriptionUsageDialog,
-  ChannelSubscriptionUsageSummary,
+  ChannelSubscriptionUsageMetricTiles,
 } from "@/components/monitor/channel-subscription-usage-dialog"
 
 type Status = "healthy" | "low" | "failed" | "idle"
@@ -59,11 +57,13 @@ const statusMap: Record<Status, { label: string; cls: string }> = {
   idle: { label: "尚未采集", cls: "text-muted-foreground bg-muted/40" },
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function StatTile({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between py-1">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="text-xs font-medium text-foreground">{children}</span>
+    <div className="flex h-16 min-w-0 flex-col justify-between rounded-md border border-border bg-muted/20 px-2.5 py-2">
+      <span className="text-[10px] leading-none text-muted-foreground">{label}</span>
+      <div className="min-w-0 overflow-hidden text-[13px] font-semibold leading-tight text-foreground">
+        {typeof children === "string" ? <span className="block truncate">{children}</span> : children}
+      </div>
     </div>
   )
 }
@@ -288,7 +288,6 @@ export function ChannelCards() {
   const [redeeming, setRedeeming] = useState<Channel | null>(null)
   const [recharging, setRecharging] = useState<Channel | null>(null)
   const [managingKeys, setManagingKeys] = useState<Channel | null>(null)
-  const [viewingUsage, setViewingUsage] = useState<Channel | null>(null)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   // 每个渠道当前 sync 进度（最新一条事件） + 历史事件
   const [syncState, setSyncState] = useState<Record<number, ChannelSyncState>>({})
@@ -537,47 +536,65 @@ export function ChannelCards() {
             const meta = statusMap[status]
             return (
               <Card key={c.id} className="flex flex-col gap-0 border border-border p-4 shadow-none">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold text-foreground">{c.name}</span>
-                  <span
-                    className={cn(
-                      "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-inset",
-                      c.type === "newapi"
-                        ? "bg-brand/10 text-brand ring-brand/20"
-                        : "bg-foreground/5 text-foreground ring-border",
-                    )}
-                  >
-                    {channelTypeLabel(c.type)}
-                  </span>
-                  {!c.monitor_enabled ? (
-                    <span className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                      {"已暂停"}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="truncate text-sm font-semibold text-foreground">{c.name}</span>
+                    <span
+                      className={cn(
+                        "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-inset",
+                        c.type === "newapi"
+                          ? "bg-brand/10 text-brand ring-brand/20"
+                          : "bg-foreground/5 text-foreground ring-border",
+                      )}
+                    >
+                      {channelTypeLabel(c.type)}
                     </span>
-                  ) : null}
+                    {!c.monitor_enabled ? (
+                      <span className="inline-flex items-center rounded bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning ring-1 ring-inset ring-warning/20">
+                        {"已暂停"}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="shrink-0 text-right text-[10px] leading-4 text-muted-foreground">
+                    <p>{relativeTime(c.last_balance_at ?? c.updated_at)}</p>
+                  </div>
                 </div>
 
-                <div className="mt-3 divide-y divide-border">
-                  <Row label="余额">{money(c.last_balance)}</Row>
-                  <Row label="今日消费">{money(c.today_cost)}</Row>
-                  <Row label="累计消费">{money(c.total_cost)}</Row>
-                  <Row label="阈值">{c.balance_threshold > 0 ? money(c.balance_threshold) : "未设置"}</Row>
-                  <Row label="状态">
-                    <span className={cn("inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium", meta.cls)}>
-                      {meta.label}
-                    </span>
-                  </Row>
-                  <Row label="上次更新">{relativeTime(c.last_balance_at ?? c.updated_at)}</Row>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <StatTile label="余额">{money(c.last_balance)}</StatTile>
+                  <StatTile label="今日消费">{money(c.today_cost)}</StatTile>
+                  <StatTile label="累计消费">{money(c.total_cost)}</StatTile>
+                  <StatTile label="阈值 / 状态">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <Tooltip delayDuration={150}>
+                        <TooltipTrigger asChild>
+                          <span className="truncate text-[11px] font-medium text-foreground">
+                            {c.balance_threshold > 0 ? money(c.balance_threshold) : "未设置"}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="text-xs">
+                          {c.balance_threshold > 0
+                            ? `余额低于 ${money(c.balance_threshold)} 时通知`
+                            : "未开启低余额通知"}
+                        </TooltipContent>
+                      </Tooltip>
+                      <span className="text-[10px] text-muted-foreground">/</span>
+                      <span className={cn("inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-inset", meta.cls)}>
+                        {meta.label}
+                      </span>
+                    </div>
+                  </StatTile>
+                  <ChannelSubscriptionUsageMetricTiles channel={c} />
                   {c.last_error ? (
-                    <div className="py-1">
-                      <p className="break-all text-[11px] text-danger" title={c.last_error}>
-                        {c.last_error.length > 80 ? c.last_error.slice(0, 80) + "…" : c.last_error}
+                    <div className="col-span-3 rounded-md border border-border bg-muted/20 px-2.5 py-2">
+                      <p className="truncate text-[11px] text-danger" title={c.last_error}>
+                        {c.last_error}
                       </p>
                     </div>
                   ) : null}
                 </div>
 
                 <InlineRates channelID={c.id} />
-                <ChannelSubscriptionUsageSummary channel={c} />
 
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   <Button
@@ -629,17 +646,6 @@ export function ChannelCards() {
                     <KeyRound className="size-3" />
                     {"密钥"}
                   </Button>
-                  {c.type === "sub2api" && c.subscription_enabled ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1 text-xs"
-                      onClick={() => setViewingUsage(c)}
-                    >
-                      <LineChart className="size-3" />
-                      {"用量"}
-                    </Button>
-                  ) : null}
                   <Button
                     variant="outline"
                     size="sm"
@@ -739,14 +745,6 @@ export function ChannelCards() {
           if (!v) setManagingKeys(null)
         }}
         channel={managingKeys}
-      />
-
-      <ChannelSubscriptionUsageDialog
-        open={viewingUsage != null}
-        onOpenChange={(v) => {
-          if (!v) setViewingUsage(null)
-        }}
-        channel={viewingUsage}
       />
 
       {confirmDialog}

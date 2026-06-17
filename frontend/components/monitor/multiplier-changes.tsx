@@ -17,7 +17,6 @@ import { channelTypeLabel, ratioDelta, relativeTime, shortTime } from "@/lib/for
 import { useChannels, useDashboardSummary } from "@/lib/queries"
 import { cn } from "@/lib/utils"
 
-const PREVIEW_SIZE = 10
 const DIALOG_SIZE = 20
 
 export function MultiplierChanges() {
@@ -89,11 +88,9 @@ export function MultiplierChanges() {
           <CardTitle className="text-base font-semibold">{"最近倍率变动"}</CardTitle>
           <div className="flex items-center gap-3">
             <span className="text-xs text-muted-foreground">{items.length > 0 ? `${items.length} 条` : ""}</span>
-            {items.length >= PREVIEW_SIZE ? (
-              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={openDetail}>
-                {"查看更多"}
-              </Button>
-            ) : null}
+            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={openDetail}>
+              {"查看更多"}
+            </Button>
           </div>
         </CardHeader>
         <CardContent className="min-h-0 flex-1 px-0">
