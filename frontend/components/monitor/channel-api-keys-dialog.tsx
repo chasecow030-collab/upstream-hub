@@ -457,7 +457,7 @@ export function ChannelAPIKeysDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
+        <DialogContent className="sm:max-w-5xl">
           <DialogHeader>
             <DialogTitle>API 密钥管理</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
@@ -466,8 +466,8 @@ export function ChannelAPIKeysDialog({
           {mode === "list" ? (
             <div className="space-y-4">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-1 items-center gap-2">
-                  <div className="relative max-w-sm flex-1">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="relative w-full sm:max-w-sm sm:flex-1">
                     <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
                     <Input
                       value={search}
@@ -486,7 +486,7 @@ export function ChannelAPIKeysDialog({
                       setPage(1)
                     }}
                   >
-                    <SelectTrigger className="w-28">
+                    <SelectTrigger className="w-full sm:w-28">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -498,23 +498,23 @@ export function ChannelAPIKeysDialog({
                     </SelectContent>
                   </Select>
                 </div>
-                <Button type="button" size="sm" className="gap-1.5" onClick={openCreate}>
+                <Button type="button" size="sm" className="w-full gap-1.5 sm:w-auto" onClick={openCreate}>
                   <Plus className="size-4" />
                   新建密钥
                 </Button>
               </div>
 
-              <div className="rounded-lg border border-border">
+              <div className="overflow-hidden rounded-lg border border-border">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>名称</TableHead>
-                      <TableHead>密钥</TableHead>
+                      <TableHead className="min-w-28">名称</TableHead>
+                      <TableHead className="min-w-36">密钥</TableHead>
                       <TableHead>状态</TableHead>
-                          <TableHead>分组</TableHead>
-                      <TableHead>额度</TableHead>
-                      <TableHead>过期</TableHead>
-                      <TableHead className="text-right">操作</TableHead>
+                          <TableHead className="min-w-52">分组</TableHead>
+                      <TableHead className="min-w-24">额度</TableHead>
+                      <TableHead className="min-w-32">过期</TableHead>
+                      <TableHead className="min-w-28 text-right">操作</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -614,11 +614,11 @@ export function ChannelAPIKeysDialog({
 
               {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-xs text-muted-foreground">
                   共 {data?.total ?? 0} 条，第 {data?.page ?? page}/{totalPages} 页
                 </p>
-                <div className="flex gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:flex">
                   <Button
                     type="button"
                     variant="outline"

@@ -83,6 +83,49 @@ func TestAggregateBalanceTrend(t *testing.T) {
 	}
 }
 
+func TestAggregateBalanceTrendFillsMissingDays(t *testing.T) {
+	db := openTestDB(t)
+	rates := NewRates(db)
+
+	now := time.Now()
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	day1 := day0.AddDate(0, 0, -1)
+	day2 := day0.AddDate(0, 0, -2)
+
+	snapshots := []BalanceSnapshot{
+		{ChannelID: 1, Balance: 10, SampledAt: day2.Add(9 * time.Hour)},
+		{ChannelID: 1, Balance: 20, SampledAt: day0.Add(12 * time.Hour)},
+	}
+	for _, snapshot := range snapshots {
+		snapshot := snapshot
+		if err := rates.AppendBalance(&snapshot); err != nil {
+			t.Fatalf("append balance: %v", err)
+		}
+	}
+
+	got, err := rates.AggregateBalanceTrend(3)
+	if err != nil {
+		t.Fatalf("aggregate balance trend: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected 3 days, got %d", len(got))
+	}
+
+	want := []DailyAggregate{
+		{Day: day2, Balance: 10},
+		{Day: day1, Balance: 0},
+		{Day: day0, Balance: 20},
+	}
+	for i := range want {
+		if !got[i].Day.Equal(want[i].Day) {
+			t.Fatalf("day %d mismatch: got %s want %s", i, got[i].Day, want[i].Day)
+		}
+		if got[i].Balance != want[i].Balance {
+			t.Fatalf("balance %d mismatch: got %v want %v", i, got[i].Balance, want[i].Balance)
+		}
+	}
+}
+
 func TestAggregateCostTrend(t *testing.T) {
 	db := openTestDB(t)
 	rates := NewRates(db)
@@ -121,6 +164,49 @@ func TestAggregateCostTrend(t *testing.T) {
 		{Day: day2, Cost: 3.0},
 		{Day: day1, Cost: 5.3},
 		{Day: day0, Cost: 6.5},
+	}
+	for i := range want {
+		if !got[i].Day.Equal(want[i].Day) {
+			t.Fatalf("day %d mismatch: got %s want %s", i, got[i].Day, want[i].Day)
+		}
+		if got[i].Cost != want[i].Cost {
+			t.Fatalf("cost %d mismatch: got %v want %v", i, got[i].Cost, want[i].Cost)
+		}
+	}
+}
+
+func TestAggregateCostTrendFillsMissingDays(t *testing.T) {
+	db := openTestDB(t)
+	rates := NewRates(db)
+
+	now := time.Now()
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	day1 := day0.AddDate(0, 0, -1)
+	day2 := day0.AddDate(0, 0, -2)
+
+	snapshots := []CostSnapshot{
+		{ChannelID: 1, TodayCost: 1.5, SampledAt: day2.Add(9 * time.Hour)},
+		{ChannelID: 1, TodayCost: 2.5, SampledAt: day0.Add(12 * time.Hour)},
+	}
+	for _, snapshot := range snapshots {
+		snapshot := snapshot
+		if err := rates.AppendCost(&snapshot); err != nil {
+			t.Fatalf("append cost: %v", err)
+		}
+	}
+
+	got, err := rates.AggregateCostTrend(3)
+	if err != nil {
+		t.Fatalf("aggregate cost trend: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected 3 days, got %d", len(got))
+	}
+
+	want := []DailyCostAggregate{
+		{Day: day2, Cost: 1.5},
+		{Day: day1, Cost: 0},
+		{Day: day0, Cost: 2.5},
 	}
 	for i := range want {
 		if !got[i].Day.Equal(want[i].Day) {
@@ -262,13 +348,15 @@ func TestUpstreamAnnouncementsListLatest(t *testing.T) {
 	announcements := NewUpstreamAnnouncements(db)
 
 	now := time.Now()
-	for i := 0; i < 3; i++ {
-		item := UpstreamAnnouncement{
-			ChannelID:   1,
-			SourceKey:   string(rune('a' + i)),
-			Content:     "body",
-			FirstSeenAt: now.Add(time.Duration(i) * time.Minute),
-		}
+	publishedOld := now.Add(-3 * time.Hour)
+	publishedNew := now.Add(-1 * time.Hour)
+	items := []UpstreamAnnouncement{
+		{ChannelID: 1, SourceKey: "a", Content: "body", PublishedAt: &publishedOld, FirstSeenAt: now.Add(3 * time.Minute)},
+		{ChannelID: 1, SourceKey: "b", Content: "body", PublishedAt: &publishedNew, FirstSeenAt: now.Add(1 * time.Minute)},
+		{ChannelID: 1, SourceKey: "c", Content: "body", FirstSeenAt: now.Add(4 * time.Minute)},
+	}
+	for _, item := range items {
+		item := item
 		if err := db.Create(&item).Error; err != nil {
 			t.Fatalf("create announcement: %v", err)
 		}
@@ -281,7 +369,7 @@ func TestUpstreamAnnouncementsListLatest(t *testing.T) {
 	if len(list) != 2 {
 		t.Fatalf("list len = %d, want 2", len(list))
 	}
-	if list[0].SourceKey != "c" || list[1].SourceKey != "b" {
+	if list[0].SourceKey != "b" || list[1].SourceKey != "a" {
 		t.Fatalf("unexpected order: %#v", list)
 	}
 }

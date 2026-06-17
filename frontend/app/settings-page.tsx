@@ -242,7 +242,7 @@ export default function SettingsPage() {
 
         <TabsContent value="system">
           <Card className="overflow-hidden border-border shadow-none">
-            <CardContent className="space-y-8 p-6">
+            <CardContent className="space-y-8 p-4 sm:p-6">
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.05fr_1fr]">
             <SectionCard
               icon={<ShieldCheck className="size-4 text-emerald-600" />}

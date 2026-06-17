@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"sort"
 	"time"
 
 	"gorm.io/gorm"
@@ -155,13 +154,14 @@ type DailyCostAggregate struct {
 
 // AggregateBalanceTrend 取最近 N 天的"日内最后一次余额"按渠道之和，作为总余额趋势。
 //
-// 实现：对每个 (channel_id, day) 取该天最后一次 BalanceSnapshot 的余额，再按 day 求和。
-// 没有采样的日子返回 0；调用方应自己外推 / 留空。
+// 实现：对每个 (channel_id, day) 取该天最后一次 BalanceSnapshot 的余额，再按 day 求和，
+// 然后补齐窗口内缺失的日期。窗口内完全没有采样时返回空数组。
 func (r *Rates) AggregateBalanceTrend(days int) ([]DailyAggregate, error) {
 	if days <= 0 {
 		days = 7
 	}
-	since := dayStart(time.Now()).AddDate(0, 0, -(days - 1))
+	today := dayStart(time.Now())
+	since := today.AddDate(0, 0, -(days - 1))
 
 	var snapshots []BalanceSnapshot
 	if err := r.db.
@@ -169,6 +169,9 @@ func (r *Rates) AggregateBalanceTrend(days int) ([]DailyAggregate, error) {
 		Order("sampled_at ASC").
 		Find(&snapshots).Error; err != nil {
 		return nil, err
+	}
+	if len(snapshots) == 0 {
+		return []DailyAggregate{}, nil
 	}
 
 	type key struct {
@@ -182,21 +185,15 @@ func (r *Rates) AggregateBalanceTrend(days int) ([]DailyAggregate, error) {
 		latest[key{ChannelID: snapshot.ChannelID, Day: day}] = snapshot
 	}
 
-	byDay := make(map[time.Time]float64, len(latest))
+	byDay := make(map[string]float64, days)
 	for _, snapshot := range latest {
 		day := dayStart(snapshot.SampledAt)
-		byDay[day] += snapshot.Balance
+		byDay[dayKey(day)] += snapshot.Balance
 	}
 
-	daysList := make([]time.Time, 0, len(byDay))
-	for day := range byDay {
-		daysList = append(daysList, day)
-	}
-	sort.Slice(daysList, func(i, j int) bool { return daysList[i].Before(daysList[j]) })
-
-	out := make([]DailyAggregate, 0, len(daysList))
-	for _, day := range daysList {
-		out = append(out, DailyAggregate{Day: day, Balance: byDay[day]})
+	out := make([]DailyAggregate, 0, days)
+	for day := since; !day.After(today); day = day.AddDate(0, 0, 1) {
+		out = append(out, DailyAggregate{Day: day, Balance: byDay[dayKey(day)]})
 	}
 	return out, nil
 }
@@ -206,7 +203,8 @@ func (r *Rates) AggregateCostTrend(days int) ([]DailyCostAggregate, error) {
 	if days <= 0 {
 		days = 7
 	}
-	since := dayStart(time.Now()).AddDate(0, 0, -(days - 1))
+	today := dayStart(time.Now())
+	since := today.AddDate(0, 0, -(days - 1))
 
 	var snapshots []CostSnapshot
 	if err := r.db.
@@ -214,6 +212,9 @@ func (r *Rates) AggregateCostTrend(days int) ([]DailyCostAggregate, error) {
 		Order("sampled_at ASC").
 		Find(&snapshots).Error; err != nil {
 		return nil, err
+	}
+	if len(snapshots) == 0 {
+		return []DailyCostAggregate{}, nil
 	}
 
 	type key struct {
@@ -227,21 +228,15 @@ func (r *Rates) AggregateCostTrend(days int) ([]DailyCostAggregate, error) {
 		latest[key{ChannelID: snapshot.ChannelID, Day: day}] = snapshot
 	}
 
-	byDay := make(map[time.Time]float64, len(latest))
+	byDay := make(map[string]float64, days)
 	for _, snapshot := range latest {
 		day := dayStart(snapshot.SampledAt)
-		byDay[day] += snapshot.TodayCost
+		byDay[dayKey(day)] += snapshot.TodayCost
 	}
 
-	daysList := make([]time.Time, 0, len(byDay))
-	for day := range byDay {
-		daysList = append(daysList, day)
-	}
-	sort.Slice(daysList, func(i, j int) bool { return daysList[i].Before(daysList[j]) })
-
-	out := make([]DailyCostAggregate, 0, len(daysList))
-	for _, day := range daysList {
-		out = append(out, DailyCostAggregate{Day: day, Cost: byDay[day]})
+	out := make([]DailyCostAggregate, 0, days)
+	for day := since; !day.After(today); day = day.AddDate(0, 0, 1) {
+		out = append(out, DailyCostAggregate{Day: day, Cost: byDay[dayKey(day)]})
 	}
 	return out, nil
 }
@@ -249,4 +244,8 @@ func (r *Rates) AggregateCostTrend(days int) ([]DailyCostAggregate, error) {
 func dayStart(t time.Time) time.Time {
 	y, m, d := t.Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+}
+
+func dayKey(t time.Time) string {
+	return t.Format("2006-01-02")
 }

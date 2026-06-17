@@ -489,7 +489,7 @@ export function ChannelRechargeDialog({
 
         <div className="space-y-1.5">
           <Label>支付方式</Label>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {info?.methods?.map((item) => (
               <Button
                 key={item.type}
@@ -673,7 +673,7 @@ export function ChannelRechargeDialog({
                       <span className="mt-1 block whitespace-pre-wrap break-words text-xs opacity-75">{plan.description}</span>
                     ) : null}
                     {limits.length ? (
-                      <span className="mt-2 grid grid-cols-3 gap-1.5">
+                      <span className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                         {limits.map((item) => (
                           <span key={item.label} className="rounded-md bg-muted/50 px-2 py-1">
                             <span className="block text-[10px] opacity-60">{item.label}</span>
@@ -703,7 +703,7 @@ export function ChannelRechargeDialog({
         <div className="space-y-1.5">
           <Label>支付方式</Label>
           {subscriptionMethods.length ? (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {subscriptionMethods.map((item) => (
                 <Button
                   key={item.type}
@@ -746,7 +746,7 @@ export function ChannelRechargeDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn("sm:max-w-md", subscriptionEnabled && "sm:max-w-lg max-h-[90vh] overflow-y-auto")}>
+      <DialogContent className={cn("sm:max-w-md", subscriptionEnabled && "sm:max-w-lg")}>
         <DialogHeader>
           <DialogTitle>{subscriptionEnabled ? "充值 / 订阅" : "充值"}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

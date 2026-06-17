@@ -126,15 +126,15 @@ export function AlertFeed() {
   return (
     <>
       <Card className="border border-border shadow-none lg:h-100">
-        <CardHeader className="flex shrink-0 flex-row items-center justify-between pb-2">
+        <CardHeader className="flex shrink-0 flex-col gap-2 px-4 pb-2 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <CardTitle className="text-base font-semibold">{"告警动态"}</CardTitle>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 self-start sm:self-auto">
             <span className="text-xs text-muted-foreground">
               {preview.data?.total ? `共 ${preview.data.total} 条` : ""}
             </span>
-              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={openDetail}>
-                {"查看更多"}
-              </Button>
+            <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={openDetail}>
+              {"查看更多"}
+            </Button>
           </div>
         </CardHeader>
         <CardContent className="min-h-0 flex-1 px-0">
@@ -143,16 +143,21 @@ export function AlertFeed() {
           ) : items.length === 0 ? (
             <p className="px-6 py-4 text-xs text-muted-foreground">{"暂无告警记录"}</p>
           ) : (
-            <ScrollArea type="hover" className="h-full">
+            <div className="max-h-80 overflow-y-auto overscroll-contain lg:h-full lg:max-h-none">
               <ul className="divide-y divide-border">
                 {items.map((a) => {
                   const meta = eventMeta[a.event] ?? { icon: AlertTriangle, cls: "text-muted-foreground" }
                   return (
-                    <li key={a.id} className="flex items-center justify-between gap-3 px-6 py-3">
-                      <div className="flex min-w-0 items-center gap-2.5">
+                    <li key={a.id} className="px-4 py-3 sm:px-6">
+                      <div className="flex min-w-0 items-start gap-2.5">
                         <meta.icon className={cn("size-4 shrink-0", meta.cls)} />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm text-foreground">{a.subject}</p>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex min-w-0 items-start justify-between gap-3">
+                            <p className="min-w-0 flex-1 truncate text-sm text-foreground">{a.subject}</p>
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {relativeTime(a.sent_at)}
+                            </span>
+                          </div>
                           <p className="truncate text-xs text-muted-foreground">
                             {a.channel_name
                               ? `${a.channel_name}${a.channel_type ? ` · ${channelTypeLabel(a.channel_type)}` : ""}`
@@ -160,12 +165,11 @@ export function AlertFeed() {
                           </p>
                         </div>
                       </div>
-                      <span className="shrink-0 text-xs text-muted-foreground">{relativeTime(a.sent_at)}</span>
                     </li>
                   )
                 })}
               </ul>
-            </ScrollArea>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -175,9 +179,9 @@ export function AlertFeed() {
           <DialogHeader>
             <DialogTitle>{"告警动态"}</DialogTitle>
           </DialogHeader>
-          <ScrollArea
-            className="max-h-[60vh] rounded-md border border-border"
-            onScrollCapture={(e) => {
+          <div
+            className="max-h-[60vh] overflow-y-auto overscroll-contain rounded-md border border-border"
+            onScroll={(e) => {
               const target = e.target as HTMLElement
               if (target.scrollTop + target.clientHeight >= target.scrollHeight - 32) {
                 loadNextPage()
@@ -189,11 +193,15 @@ export function AlertFeed() {
                 const meta = eventMeta[a.event] ?? { icon: AlertTriangle, cls: "text-muted-foreground" }
                 return (
                   <li key={a.id} className="px-4 py-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-0 items-start gap-2.5">
+                    <div className="flex min-w-0 items-start gap-2.5">
                         <meta.icon className={cn("mt-0.5 size-4 shrink-0", meta.cls)} />
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-foreground">{a.subject}</p>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex min-w-0 items-start justify-between gap-3">
+                            <p className="min-w-0 flex-1 text-sm font-medium text-foreground">{a.subject}</p>
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              {relativeTime(a.sent_at)}
+                            </span>
+                          </div>
                           <p className="mt-1 text-xs text-muted-foreground">
                             {a.channel_name
                               ? `${a.channel_name}${a.channel_type ? ` · ${channelTypeLabel(a.channel_type)}` : ""}`
@@ -208,10 +216,6 @@ export function AlertFeed() {
                             <p className="mt-1 text-xs leading-5 text-danger">{a.error_message}</p>
                           ) : null}
                         </div>
-                      </div>
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        {relativeTime(a.sent_at)}
-                      </span>
                     </div>
                   </li>
                 )
@@ -226,9 +230,9 @@ export function AlertFeed() {
                 <li className="px-4 py-3 text-xs text-muted-foreground">{"加载更多中…"}</li>
               ) : null}
             </ul>
-          </ScrollArea>
+          </div>
           {feedError ? <p className="text-sm text-danger">{feedError}</p> : null}
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <span className="text-xs text-muted-foreground">
               {feedMeta.total > 0 ? `已加载 ${feed.length} / ${feedMeta.total} 条` : ""}
             </span>
@@ -312,9 +316,9 @@ export function UpstreamAnnouncements() {
   return (
     <>
       <Card className="border border-border shadow-none lg:h-100">
-        <CardHeader className="flex shrink-0 flex-row items-center justify-between pb-2">
+        <CardHeader className="flex shrink-0 flex-col gap-2 px-4 pb-2 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <CardTitle className="text-base font-semibold">{"上游公告"}</CardTitle>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 self-start sm:self-auto">
             <span className="text-xs text-muted-foreground">
               {preview.data?.total ? `共 ${preview.data.total} 条` : ""}
             </span>
@@ -331,7 +335,7 @@ export function UpstreamAnnouncements() {
           ) : items.length === 0 ? (
             <p className="px-6 py-4 text-xs text-muted-foreground">{"暂无上游公告"}</p>
           ) : (
-            <ScrollArea type="hover" className="h-full">
+            <div className="max-h-80 overflow-y-auto overscroll-contain lg:h-full lg:max-h-none">
               <ul className="divide-y divide-border">
                 {items.map((item) => {
                   const ch = channelByID.get(item.channel_id)
@@ -341,29 +345,31 @@ export function UpstreamAnnouncements() {
                     <li key={item.id}>
                       <button
                         type="button"
-                        className="block w-full px-6 py-3 text-left transition-colors hover:bg-muted/40"
+                        className="block w-full px-4 py-3 text-left transition-colors hover:bg-muted/40 sm:px-6"
                         onClick={() => setActive(item)}
                       >
-                        <div className="mb-1.5 flex min-w-0 items-center gap-2">
-                          <span className="truncate text-sm font-medium text-foreground">{title}</span>
-                          {item.type ? (
-                            <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
-                              {item.type}
-                            </Badge>
-                          ) : null}
+                        <div className="mb-1.5 flex min-w-0 items-start justify-between gap-3">
+                          <div className="flex min-w-0 flex-1 items-start gap-2">
+                            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{title}</span>
+                            {item.type ? (
+                              <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
+                                {item.type}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <span className="shrink-0 text-xs text-muted-foreground">{relativeTime(when)}</span>
                         </div>
-                        <div className="flex min-w-0 items-center justify-between gap-3">
+                        <div className="flex min-w-0">
                           <span className="truncate text-xs text-muted-foreground">
                             {ch ? `${ch.name} · ${channelTypeLabel(ch.type)}` : `渠道 #${item.channel_id}`}
                           </span>
-                          <span className="shrink-0 text-xs text-muted-foreground">{relativeTime(when)}</span>
                         </div>
                       </button>
                     </li>
                   )
                 })}
               </ul>
-            </ScrollArea>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -384,9 +390,9 @@ export function UpstreamAnnouncements() {
                 {active.type ? <Badge variant="outline">{active.type}</Badge> : null}
                 <span>{dateTime(active.published_at || active.first_seen_at)}</span>
               </div>
-              <ScrollArea className="max-h-[56vh] rounded-md border border-border">
+              <div className="max-h-[56vh] overflow-y-auto overscroll-contain rounded-md border border-border">
                 <MarkdownContent content={active.content} />
-              </ScrollArea>
+              </div>
               {active.link ? (
                 <a
                   href={active.link}
@@ -407,9 +413,9 @@ export function UpstreamAnnouncements() {
           <DialogHeader>
             <DialogTitle>{"上游公告"}</DialogTitle>
           </DialogHeader>
-          <ScrollArea
-            className="max-h-[60vh] rounded-md border border-border"
-            onScrollCapture={(e) => {
+          <div
+            className="max-h-[60vh] overflow-y-auto overscroll-contain rounded-md border border-border"
+            onScroll={(e) => {
               const target = e.target as HTMLElement
               if (target.scrollTop + target.clientHeight >= target.scrollHeight - 32) {
                 loadNextPage()
@@ -424,25 +430,27 @@ export function UpstreamAnnouncements() {
                   <li key={item.id}>
                     <button
                       type="button"
-                      className="block w-full px-4 py-3 text-left transition-colors hover:bg-muted/40"
+                      className="block w-full px-4 py-3 text-left transition-colors hover:bg-muted/40 sm:px-6"
                       onClick={() => setActive(item)}
                     >
-                      <div className="mb-1.5 flex min-w-0 items-center gap-2">
-                        <span className="truncate text-sm font-medium text-foreground">
-                          {announcementTitle(item)}
-                        </span>
-                        {item.type ? (
-                          <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
-                            {item.type}
-                          </Badge>
-                        ) : null}
-                      </div>
-                      <div className="flex min-w-0 items-center justify-between gap-3">
-                        <span className="truncate text-xs text-muted-foreground">
-                          {ch ? `${ch.name} · ${channelTypeLabel(ch.type)}` : `渠道 #${item.channel_id}`}
-                        </span>
+                      <div className="mb-1.5 flex min-w-0 items-start justify-between gap-3">
+                        <div className="flex min-w-0 flex-1 items-start gap-2">
+                          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                            {announcementTitle(item)}
+                          </span>
+                          {item.type ? (
+                            <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
+                              {item.type}
+                            </Badge>
+                          ) : null}
+                        </div>
                         <span className="shrink-0 text-xs text-muted-foreground">
                           {relativeTime(when)}
+                        </span>
+                      </div>
+                      <div className="flex min-w-0">
+                        <span className="truncate text-xs text-muted-foreground">
+                          {ch ? `${ch.name} · ${channelTypeLabel(ch.type)}` : `渠道 #${item.channel_id}`}
                         </span>
                       </div>
                     </button>
@@ -459,9 +467,9 @@ export function UpstreamAnnouncements() {
                 <li className="px-4 py-3 text-xs text-muted-foreground">{"加载更多中…"}</li>
               ) : null}
             </ul>
-          </ScrollArea>
+          </div>
           {feedError ? <p className="text-sm text-danger">{feedError}</p> : null}
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <span className="text-xs text-muted-foreground">
               {feedMeta.total > 0 ? `已加载 ${feed.length} / ${feedMeta.total} 条` : ""}
             </span>

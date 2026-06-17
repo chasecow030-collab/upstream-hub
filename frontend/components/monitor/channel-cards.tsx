@@ -512,12 +512,12 @@ export function ChannelCards() {
 
   return (
     <section>
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-baseline gap-3">
           <h2 className="text-base font-semibold text-foreground">{"渠道"}</h2>
           <p className="text-xs text-muted-foreground">{"实时健康、余额与同步状态"}</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <span className="text-xs text-muted-foreground">
             {totalChannels}{" 个渠道"}
           </span>
@@ -571,7 +571,7 @@ export function ChannelCards() {
               const status = statusOf(c)
               const meta = statusMap[status]
               return (
-                <Card key={c.id} className="flex flex-col gap-0 border border-border p-4 shadow-none">
+                <Card key={c.id} className="flex flex-col gap-0 border border-border p-3 shadow-none sm:p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <span className="truncate text-sm font-semibold text-foreground">{c.name}</span>
@@ -596,7 +596,7 @@ export function ChannelCards() {
                     </div>
                   </div>
 
-                  <div className="mt-3 grid grid-cols-3 gap-2">
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
                     <StatTile label="余额">{money(c.last_balance)}</StatTile>
                     <StatTile label="今日消费">{money(c.today_cost)}</StatTile>
                     <StatTile label="累计消费">{money(c.total_cost)}</StatTile>
@@ -632,7 +632,7 @@ export function ChannelCards() {
 
                   <InlineRates channelID={c.id} />
 
-                  <div className="mt-3 grid grid-cols-3 gap-2">
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
                     <Button
                       variant="outline"
                       size="sm"
@@ -752,7 +752,7 @@ export function ChannelCards() {
                 ? `显示全部 ${totalChannels} 个渠道`
                 : `显示 ${rangeStart}-${rangeEnd} / ${totalChannels} 个渠道`}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span>{"每页"}</span>
                 <Select
@@ -774,7 +774,7 @@ export function ChannelCards() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <Button
                   variant="outline"
                   size="sm"

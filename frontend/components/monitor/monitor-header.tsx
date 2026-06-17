@@ -52,17 +52,17 @@ export function MonitorHeader() {
 
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-sm">
-      <div className="mx-auto flex h-14 max-w-360 items-center justify-between gap-4 px-5">
+      <div className="mx-auto flex h-14 max-w-360 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-5">
         {/* left: logo + title */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex size-8 items-center justify-center rounded-lg bg-foreground text-background">
             <Activity className="size-4" strokeWidth={2.5} />
           </div>
-          <h1 className="text-base font-semibold tracking-tight text-foreground">Upstream-hub</h1>
+          <h1 className="truncate text-base font-semibold tracking-tight text-foreground">Upstream-hub</h1>
         </div>
 
         {/* right: actions */}
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
           {/* last collected + refresh */}
           <div className="hidden items-center gap-2 sm:flex">
             <span className="text-xs text-muted-foreground">
@@ -98,7 +98,7 @@ export function MonitorHeader() {
             size="sm"
             onClick={handleRefresh}
             disabled={syncing}
-            className="gap-1.5 border-border bg-background text-foreground hover:bg-muted sm:hidden"
+            className="gap-1.5 border-border bg-background px-2 text-foreground hover:bg-muted sm:hidden"
             aria-label="刷新视图"
           >
             <RefreshCw className={cn("size-3.5", syncing && "animate-spin")} />

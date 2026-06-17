@@ -266,14 +266,18 @@ func TestAnnouncementsPage(t *testing.T) {
 
 	db := openTestDB(t)
 	announcements := storage.NewUpstreamAnnouncements(db)
-	for i := 0; i < 3; i++ {
-		if _, err := announcements.Sync(1, []storage.UpstreamAnnouncement{{
-			ChannelID:   1,
-			SourceKey:   "ann-" + strconv.Itoa(i),
-			Title:       "公告",
-			Content:     "维护通知",
-			FirstSeenAt: time.Now().Add(time.Duration(i) * time.Minute),
-		}}); err != nil {
+	now := time.Now()
+	publishedOld := now.Add(-3 * time.Hour)
+	publishedMid := now.Add(-2 * time.Hour)
+	publishedNew := now.Add(-1 * time.Hour)
+	items := []storage.UpstreamAnnouncement{
+		{ChannelID: 1, SourceKey: "ann-0", Title: "公告", Content: "维护通知", PublishedAt: &publishedMid, FirstSeenAt: now.Add(3 * time.Minute)},
+		{ChannelID: 1, SourceKey: "ann-1", Title: "公告", Content: "维护通知", PublishedAt: &publishedNew, FirstSeenAt: now.Add(1 * time.Minute)},
+		{ChannelID: 1, SourceKey: "ann-2", Title: "公告", Content: "维护通知", PublishedAt: &publishedOld, FirstSeenAt: now.Add(2 * time.Minute)},
+	}
+	for _, item := range items {
+		item := item
+		if _, err := announcements.Sync(1, []storage.UpstreamAnnouncement{item}); err != nil {
 			t.Fatalf("sync announcements: %v", err)
 		}
 	}
@@ -303,6 +307,9 @@ func TestAnnouncementsPage(t *testing.T) {
 	}
 	if len(resp.Data.Items) != 2 || resp.Data.Total != 3 || resp.Data.Page != 1 || resp.Data.Pages != 2 {
 		t.Fatalf("unexpected page response: %#v", resp.Data)
+	}
+	if resp.Data.Items[0].SourceKey != "ann-1" || resp.Data.Items[1].SourceKey != "ann-0" {
+		t.Fatalf("unexpected announcement order: %#v", resp.Data.Items)
 	}
 }
 

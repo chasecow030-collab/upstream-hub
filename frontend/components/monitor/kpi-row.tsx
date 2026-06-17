@@ -127,14 +127,14 @@ export function KpiRow() {
       {kpis.map((k) => (
         <Card
           key={k.label}
-          className="flex flex-row items-start justify-between gap-0 border border-border p-4 shadow-none"
+          className="flex flex-row items-start justify-between gap-2 border border-border p-3 shadow-none sm:p-4"
         >
           <div className="flex min-w-0 flex-col">
             <span className="text-xs text-muted-foreground">{k.label}</span>
-            <p className="mt-1 text-2xl font-bold tracking-tight text-foreground">{k.value}</p>
-            <p className="mt-1 text-xs">{k.footer}</p>
+            <p className="mt-1 text-xl font-bold tracking-tight text-foreground sm:text-2xl">{k.value}</p>
+            <p className="mt-1 min-w-0 text-xs">{k.footer}</p>
           </div>
-          <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-xl", k.iconBg)}>
+          <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl sm:size-10", k.iconBg)}>
             <k.icon className={cn("size-5", k.iconColor)} />
           </span>
         </Card>

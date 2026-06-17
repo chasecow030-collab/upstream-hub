@@ -291,7 +291,7 @@ export function NotificationFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{isEdit ? "编辑通知渠道" : "新增通知渠道"}</DialogTitle>
           <DialogDescription>
@@ -485,7 +485,7 @@ function ConfigFields({ type, cfg, updateCfg, disabled, isEdit }: ConfigFieldsPr
             disabled={disabled}
           />
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           <div className="space-y-1.5">
             <Label htmlFor="wh-method">Method</Label>
             <Select
@@ -503,7 +503,7 @@ function ConfigFields({ type, cfg, updateCfg, disabled, isEdit }: ConfigFieldsPr
               </SelectContent>
             </Select>
           </div>
-          <div className="col-span-2 space-y-1.5">
+          <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="wh-headers">Headers (JSON, 可选)</Label>
             <Input
               id="wh-headers"
@@ -523,8 +523,8 @@ function ConfigFields({ type, cfg, updateCfg, disabled, isEdit }: ConfigFieldsPr
     return (
       <div className="space-y-2 rounded-lg border border-border p-3">
         <p className="text-xs font-medium text-muted-foreground">Email (SMTP)</p>
-        <div className="grid grid-cols-3 gap-2">
-          <div className="col-span-2 space-y-1.5">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="em-host">Host</Label>
             <Input
               id="em-host"
@@ -548,7 +548,7 @@ function ConfigFields({ type, cfg, updateCfg, disabled, isEdit }: ConfigFieldsPr
             />
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="em-user">Username</Label>
             <Input
@@ -767,7 +767,7 @@ function SubRowEditor({ row, channels, onChange, onRemove, disabled }: SubRowEdi
             </p>
           ) : (
             <ScrollArea className="max-h-32 rounded border border-border bg-muted/30 p-2">
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                 {groupNames.map((name) => {
                   const id = `grp-${row.channel_id}-${name}`
                   const checked = row.groups.includes(name)

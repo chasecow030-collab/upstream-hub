@@ -83,8 +83,8 @@ export function MultiplierChanges() {
 
   return (
     <>
-      <Card className="max-h-100 min-h-0 overflow-hidden border border-border shadow-none lg:h-100">
-        <CardHeader className="flex shrink-0 flex-row items-center justify-between pb-2">
+      <Card className="min-h-0 overflow-hidden border border-border shadow-none lg:h-100">
+        <CardHeader className="flex shrink-0 flex-row items-center justify-between px-4 pb-2 sm:px-6">
           <CardTitle className="text-base font-semibold">{"最近倍率变动"}</CardTitle>
           <div className="flex items-center gap-3">
             <span className="text-xs text-muted-foreground">{items.length > 0 ? `${items.length} 条` : ""}</span>
@@ -99,7 +99,7 @@ export function MultiplierChanges() {
           ) : items.length === 0 ? (
             <p className="px-6 py-6 text-xs text-muted-foreground">{"暂无倍率变动记录"}</p>
           ) : (
-            <ScrollArea type="hover" className="h-full">
+            <ScrollArea type="hover" className="max-h-80 lg:h-full lg:max-h-none">
               <ul className="divide-y divide-border">
                 {items.map((item) => (
                   <MultiplierChangeRow key={item.id} item={item} channelMap={channelMap} />
@@ -174,18 +174,18 @@ function MultiplierChangeRow({
   const chType = ch?.type ?? ""
 
   return (
-    <li className={cn("flex items-start gap-3", compact ? "px-4 py-3" : "px-6 py-3.5")}>
+    <li className={cn("flex items-start gap-2.5 sm:gap-3", compact ? "px-4 py-3" : "px-4 py-3.5 sm:px-6")}>
       <div className="flex flex-col items-center gap-0.5 pt-1">
         <span className={cn("size-2 rounded-full", isUp ? "bg-danger" : "bg-success")} />
       </div>
-      <div className="shrink-0 text-xs leading-relaxed text-muted-foreground">
+      <div className="shrink-0 text-[11px] leading-relaxed text-muted-foreground sm:text-xs">
         <p>{relativeTime(item.changed_at)}</p>
         <p>{shortTime(item.changed_at)}</p>
       </div>
 
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-foreground">{item.model_name}</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="truncate text-sm font-semibold text-foreground">{item.model_name}</span>
           <span
             className={cn(
               "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-inset",

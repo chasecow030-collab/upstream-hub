@@ -2,6 +2,7 @@
 
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid } from "recharts"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { useBalanceTrend, useCostTrend, useDashboardSummary } from "@/lib/queries"
 import { money } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -65,6 +66,7 @@ function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: 
 }
 
 export function BalanceOverview() {
+  const isMobile = useIsMobile()
   const trend = useBalanceTrend(7)
   const costTrend = useCostTrend(7)
   const summary = useDashboardSummary()
@@ -99,15 +101,20 @@ export function BalanceOverview() {
   const yMax = data.length > 0 ? niceCeil(Math.max(...balanceValues)) : 10
   const costMax = data.length > 0 ? niceCeil(Math.max(...costValues)) : 10
   const isLoading = trend.loading || costTrend.loading
+  const chartMargin = isMobile
+    ? { top: 6, right: 4, left: -18, bottom: 0 }
+    : { top: 8, right: 12, left: 0, bottom: 0 }
+  const dot = isMobile ? false : { r: 4, fill: "var(--background)", strokeWidth: 2 }
+  const activeDot = isMobile ? { r: 4, strokeWidth: 0 } : { r: 5, strokeWidth: 0 }
 
   return (
     <Card className="border border-border shadow-none lg:h-100">
-      <CardHeader className="flex shrink-0 flex-row items-center justify-between pb-2">
+      <CardHeader className="flex shrink-0 flex-row items-center justify-between px-4 pb-2 sm:px-6">
         <CardTitle className="text-base font-semibold">{"余额概览"}</CardTitle>
         <span className="text-xs text-muted-foreground">{"最近 7 天"}</span>
       </CardHeader>
-      <CardContent className="flex min-h-0 flex-1 flex-col">
-        <div className="mb-3 flex items-center gap-4 text-xs">
+      <CardContent className="flex min-h-0 flex-1 flex-col px-4 sm:px-6">
+        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2 rounded-full bg-brand" />
             <span className="text-muted-foreground">{"余额"}</span>
@@ -119,7 +126,7 @@ export function BalanceOverview() {
             </span>
           </span>
         </div>
-        <div className="min-h-0 w-full flex-1">
+        <div className="h-64 min-h-0 w-full sm:h-72 lg:h-auto lg:flex-1">
           {isLoading ? (
             <div className="flex h-full items-center justify-center text-xs text-muted-foreground">{"加载中…"}</div>
           ) : data.length === 0 ? (
@@ -128,20 +135,22 @@ export function BalanceOverview() {
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <LineChart data={data} margin={chartMargin}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis
                   dataKey="day"
                   tickLine={false}
                   axisLine={false}
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                  dy={8}
+                  interval={isMobile ? 1 : 0}
+                  minTickGap={isMobile ? 8 : 5}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: isMobile ? 10 : 11 }}
+                  dy={isMobile ? 6 : 8}
                 />
                 <YAxis
                   tickLine={false}
                   axisLine={false}
-                  width={48}
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  width={isMobile ? 40 : 48}
+                  tick={{ fill: "var(--muted-foreground)", fontSize: isMobile ? 10 : 11 }}
                   tickFormatter={formatY}
                   domain={[0, yMax]}
                 />
@@ -150,8 +159,8 @@ export function BalanceOverview() {
                   orientation="right"
                   tickLine={false}
                   axisLine={false}
-                  width={52}
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  width={isMobile ? 0 : 52}
+                  tick={isMobile ? false : { fill: "var(--muted-foreground)", fontSize: 11 }}
                   tickFormatter={formatY}
                   domain={[0, costMax]}
                 />
@@ -161,8 +170,8 @@ export function BalanceOverview() {
                   dataKey="balance"
                   stroke="var(--brand)"
                   strokeWidth={2}
-                  dot={{ r: 4, fill: "var(--background)", stroke: "var(--brand)", strokeWidth: 2 }}
-                  activeDot={{ r: 5, fill: "var(--brand)", strokeWidth: 0 }}
+                  dot={dot}
+                  activeDot={{ ...activeDot, fill: "var(--brand)" }}
                 />
                 <Line
                   yAxisId="cost"
@@ -171,8 +180,8 @@ export function BalanceOverview() {
                   stroke="var(--warning)"
                   strokeWidth={2}
                   connectNulls={false}
-                  dot={{ r: 4, fill: "var(--background)", stroke: "var(--warning)", strokeWidth: 2 }}
-                  activeDot={{ r: 5, fill: "var(--warning)", strokeWidth: 0 }}
+                  dot={dot}
+                  activeDot={{ ...activeDot, fill: "var(--warning)" }}
                 />
               </LineChart>
             </ResponsiveContainer>
@@ -186,15 +195,15 @@ export function BalanceOverview() {
               const isFailed = !!c.last_error
               const isUnknown = c.last_balance == null
               return (
-                <span key={c.id} className="inline-flex items-center gap-1.5 text-xs">
+                <span key={c.id} className="inline-flex max-w-full items-center gap-1.5 text-xs">
                   <span
                     className={cn(
                       "size-2 rounded-full",
                       isFailed ? "bg-danger" : isUnknown ? "bg-muted-foreground/40" : "bg-success",
                     )}
                   />
-                  <span className="font-medium text-foreground">{c.name}</span>
-                  <span className="tabular-nums text-muted-foreground">
+                  <span className="max-w-32 truncate font-medium text-foreground sm:max-w-none">{c.name}</span>
+                  <span className="min-w-0 tabular-nums text-muted-foreground">
                     {money(c.last_balance)}
                     {" · 今日 "}
                     {money(c.today_cost)}

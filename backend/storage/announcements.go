@@ -9,6 +9,8 @@ import (
 
 type UpstreamAnnouncements struct{ db *gorm.DB }
 
+const upstreamAnnouncementOrder = "published_at IS NULL ASC, published_at DESC, first_seen_at DESC, id DESC"
+
 func NewUpstreamAnnouncements(db *gorm.DB) *UpstreamAnnouncements {
 	return &UpstreamAnnouncements{db: db}
 }
@@ -18,7 +20,7 @@ func (r *UpstreamAnnouncements) ListLatest(limit int) ([]UpstreamAnnouncement, e
 		limit = 20
 	}
 	var list []UpstreamAnnouncement
-	if err := r.db.Order("first_seen_at DESC").Limit(limit).Find(&list).Error; err != nil {
+	if err := r.db.Order(upstreamAnnouncementOrder).Limit(limit).Find(&list).Error; err != nil {
 		return nil, err
 	}
 	return list, nil
@@ -36,7 +38,7 @@ func (r *UpstreamAnnouncements) ListPage(page, pageSize int) ([]UpstreamAnnounce
 		return nil, 0, err
 	}
 	var list []UpstreamAnnouncement
-	if err := r.db.Order("first_seen_at DESC").
+	if err := r.db.Order(upstreamAnnouncementOrder).
 		Offset((page - 1) * pageSize).
 		Limit(pageSize).
 		Find(&list).Error; err != nil {

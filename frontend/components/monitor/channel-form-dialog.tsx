@@ -227,7 +227,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{isEdit ? "编辑渠道" : "新增渠道"}</DialogTitle>
           <DialogDescription>
@@ -282,7 +282,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
           {/* 凭据类型 toggle */}
           <div className="space-y-1.5">
             <Label>凭据类型</Label>
-            <div className="grid grid-cols-2 gap-2 rounded-lg border border-border p-1">
+            <div className="grid grid-cols-1 gap-2 rounded-lg border border-border p-1 sm:grid-cols-2">
               <button
                 type="button"
                 disabled={submitting}
@@ -320,7 +320,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
           {/* —— password 模式字段 —— */}
           {!isTokenMode ? (
             <>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="username">账号 / 邮箱</Label>
                   <Input
