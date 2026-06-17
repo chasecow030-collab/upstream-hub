@@ -141,7 +141,7 @@ func (s *Service) RefreshBalance(ctx context.Context, c *storage.Channel) error 
 		_ = s.dispatcher.Dispatch(ctx, notify.Message{
 			Event:     storage.EventBalanceLow,
 			ChannelID: c.ID,
-			Subject:   fmt.Sprintf("%s 余额低于阈值", c.Name),
+			Subject:   fmt.Sprintf("[AI 聚合监控] %s 余额低于阈值", c.Name),
 			Body:      body,
 		})
 	}
@@ -247,7 +247,7 @@ func (s *Service) notifyError(ctx context.Context, c *storage.Channel, event sto
 	_ = s.dispatcher.Dispatch(ctx, notify.Message{
 		Event:     event,
 		ChannelID: c.ID,
-		Subject:   fmt.Sprintf("%s %s", c.Name, subject),
+		Subject:   fmt.Sprintf("[AI 聚合监控] %s %s", c.Name, subject),
 		Body:      err.Error(),
 	})
 }
@@ -317,7 +317,7 @@ func announcementSubject(c *storage.Channel, a storage.UpstreamAnnouncement) str
 	if len([]rune(title)) > 40 {
 		title = string([]rune(title)[:40])
 	}
-	return fmt.Sprintf("%s 公告 · %s", c.Name, title)
+	return fmt.Sprintf("[AI 聚合监控] %s 公告 · %s", c.Name, title)
 }
 
 func announcementBody(c *storage.Channel, a storage.UpstreamAnnouncement) string {

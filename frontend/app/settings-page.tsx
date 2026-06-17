@@ -33,6 +33,7 @@ import { relativeTime } from "@/lib/format";
 import {
   useCaptchaConfigs,
   useDashboardSummary,
+  useNotificationLogs,
   useNotificationChannels,
   useSystemConfig,
 } from "@/lib/queries";
@@ -47,6 +48,7 @@ export default function SettingsPage() {
   const notifications = useNotificationChannels();
   const captchas = useCaptchaConfigs();
   const summary = useDashboardSummary();
+  const notificationLogs = useNotificationLogs(1, 10);
   const refresh = useTriggerRefresh();
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [form, setForm] = useState<SystemConfig | null>(null);
@@ -85,7 +87,7 @@ export default function SettingsPage() {
 
   if (!form) return null;
 
-  const recentLogs = summary.data?.recent_notification_logs ?? [];
+  const recentLogs = notificationLogs.data?.items ?? [];
   const lastSent = recentLogs[0]?.sent_at ?? null;
   const recentFailed = recentLogs.filter((item) => !item.success).length;
 

@@ -131,14 +131,14 @@ func (m *Manager) ApplyFromFile() (*ApplyResult, error) {
 
 	if m.log != nil {
 		m.log.Info("runtime config applied",
-			"sections", []string{"auth", "scheduler", "notifications"},
+			"sections", []string{"auth", "scheduler", "notifications", "retention"},
 			"config_path", path,
 		)
 	}
 
 	return &ApplyResult{
-		AppliedSections: []string{"auth", "scheduler", "notifications"},
-		Message:         "auth、scheduler、notifications 已立即生效",
+		AppliedSections: []string{"auth", "scheduler", "notifications", "retention"},
+		Message:         "auth、scheduler、notifications、retention 已立即生效",
 	}, nil
 }
 

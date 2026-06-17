@@ -3,10 +3,8 @@ package api
 import (
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/worryzyy/upstream-hub/internal/storage"
 )
 
 // registerDashboard 提供首页所需聚合视图。
@@ -31,19 +29,6 @@ type dashboardChannelStat struct {
 	TodayCost      *float64 `json:"today_cost,omitempty"`
 	TotalCost      *float64 `json:"total_cost,omitempty"`
 	LastError      string   `json:"last_error,omitempty"`
-}
-
-type dashboardAnnouncement struct {
-	ID              uint       `json:"id"`
-	ChannelID       uint       `json:"channel_id"`
-	SourceKey       string     `json:"source_key"`
-	Title           string     `json:"title,omitempty"`
-	Content         string     `json:"content"`
-	Type            string     `json:"type,omitempty"`
-	Link            string     `json:"link,omitempty"`
-	PublishedAt     *time.Time `json:"published_at,omitempty"`
-	SourceUpdatedAt *time.Time `json:"source_updated_at,omitempty"`
-	FirstSeenAt     time.Time  `json:"first_seen_at"`
 }
 
 func dashboardSummary(c *gin.Context, d *Deps) {
@@ -97,35 +82,6 @@ func dashboardSummary(c *gin.Context, d *Deps) {
 		fail(c, http.StatusInternalServerError, err)
 		return
 	}
-	recentNotifs, err := d.Notifies.ListLogs(10)
-	if err != nil {
-		fail(c, http.StatusInternalServerError, err)
-		return
-	}
-	var recentAnnouncements []storage.UpstreamAnnouncement
-	if d.Announcements != nil {
-		recentAnnouncements, err = d.Announcements.ListLatest(10)
-		if err != nil {
-			fail(c, http.StatusInternalServerError, err)
-			return
-		}
-	}
-	annItems := make([]dashboardAnnouncement, 0, len(recentAnnouncements))
-	for i := range recentAnnouncements {
-		a := recentAnnouncements[i]
-		annItems = append(annItems, dashboardAnnouncement{
-			ID:              a.ID,
-			ChannelID:       a.ChannelID,
-			SourceKey:       a.SourceKey,
-			Title:           a.Title,
-			Content:         a.Content,
-			Type:            a.Type,
-			Link:            a.Link,
-			PublishedAt:     a.PublishedAt,
-			SourceUpdatedAt: a.SourceUpdatedAt,
-			FirstSeenAt:     a.FirstSeenAt,
-		})
-	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
@@ -138,8 +94,6 @@ func dashboardSummary(c *gin.Context, d *Deps) {
 			"lowest_balance":           lowest,
 			"channels":                 stats,
 			"recent_rate_changes":      recentChanges,
-			"recent_notification_logs": recentNotifs,
-			"recent_announcements":     annItems,
 		},
 	})
 }

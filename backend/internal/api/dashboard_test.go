@@ -6,10 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/worryzyy/upstream-hub/internal/channel"
+	"github.com/worryzyy/upstream-hub/internal/crypto"
 	"github.com/worryzyy/upstream-hub/internal/progress"
 	"github.com/worryzyy/upstream-hub/internal/storage"
 	"gorm.io/gorm"
@@ -108,10 +111,7 @@ func TestDashboardSummaryIncludesCosts(t *testing.T) {
 		Data struct {
 			TodayTotalCost float64 `json:"today_total_cost"`
 			TotalCost      float64 `json:"total_cost"`
-			Announcements  []struct {
-				SourceKey string `json:"source_key"`
-			} `json:"recent_announcements"`
-			Channels []struct {
+			Channels       []struct {
 				TodayCost float64 `json:"today_cost"`
 				TotalCost float64 `json:"total_cost"`
 			} `json:"channels"`
@@ -129,8 +129,233 @@ func TestDashboardSummaryIncludesCosts(t *testing.T) {
 	if len(resp.Data.Channels) != 2 {
 		t.Fatalf("channels len = %d, want 2", len(resp.Data.Channels))
 	}
-	if len(resp.Data.Announcements) != 1 || resp.Data.Announcements[0].SourceKey != "ann-1" {
-		t.Fatalf("announcements = %#v", resp.Data.Announcements)
+}
+
+func TestNotificationsLogsPage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	db := openTestDB(t)
+	notifies := storage.NewNotifications(db)
+	if err := notifies.CreateChannel(&storage.NotificationChannel{
+		ID:            1,
+		Name:          "alpha",
+		Type:          storage.NotifyTelegram,
+		ConfigCipher:  "x",
+		Subscriptions: "[]",
+		Enabled:       true,
+	}); err != nil {
+		t.Fatalf("create notify channel1: %v", err)
+	}
+	if err := notifies.CreateChannel(&storage.NotificationChannel{
+		ID:            2,
+		Name:          "beta",
+		Type:          storage.NotifyWebhook,
+		ConfigCipher:  "y",
+		Subscriptions: "[]",
+		Enabled:       true,
+	}); err != nil {
+		t.Fatalf("create notify channel2: %v", err)
+	}
+	if err := notifies.CreateChannel(&storage.NotificationChannel{
+		ID:            3,
+		Name:          "gamma",
+		Type:          storage.NotifyEmail,
+		ConfigCipher:  "z",
+		Subscriptions: "[]",
+		Enabled:       true,
+	}); err != nil {
+		t.Fatalf("create notify channel3: %v", err)
+	}
+	now := time.Now()
+	for i := 0; i < 3; i++ {
+		if err := notifies.AppendLog(&storage.NotificationLog{
+			ChannelID: uint(i + 1),
+			Event:     storage.EventAnnouncement,
+			Subject:   "test",
+			Success:   i%2 == 0,
+			SentAt:    now.Add(time.Duration(i) * time.Minute),
+		}); err != nil {
+			t.Fatalf("append log: %v", err)
+		}
+	}
+
+	r := gin.New()
+	api := r.Group("/api")
+	registerNotifications(api, &Deps{Notifies: notifies})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/notifications/logs?page=1&page_size=2", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		Data struct {
+			Items []struct {
+				ChannelID   uint   `json:"channel_id"`
+				ChannelName string `json:"channel_name"`
+				ChannelType string `json:"channel_type"`
+			} `json:"items"`
+			Total int64 `json:"total"`
+			Page  int   `json:"page"`
+			Pages int   `json:"pages"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(resp.Data.Items) != 2 || resp.Data.Total != 3 || resp.Data.Page != 1 || resp.Data.Pages != 2 {
+		t.Fatalf("unexpected page response: %#v", resp.Data)
+	}
+	if resp.Data.Items[0].ChannelID != 3 || resp.Data.Items[0].ChannelName != "gamma" || resp.Data.Items[0].ChannelType != "email" {
+		t.Fatalf("unexpected first item: %#v", resp.Data.Items[0])
+	}
+}
+
+func TestAnnouncementsPage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	db := openTestDB(t)
+	announcements := storage.NewUpstreamAnnouncements(db)
+	for i := 0; i < 3; i++ {
+		if _, err := announcements.Sync(1, []storage.UpstreamAnnouncement{{
+			ChannelID:   1,
+			SourceKey:   "ann-" + strconv.Itoa(i),
+			Title:       "公告",
+			Content:     "维护通知",
+			FirstSeenAt: time.Now().Add(time.Duration(i) * time.Minute),
+		}}); err != nil {
+			t.Fatalf("sync announcements: %v", err)
+		}
+	}
+
+	r := gin.New()
+	api := r.Group("/api")
+	registerAnnouncements(api, &Deps{Announcements: announcements})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/announcements?page=1&page_size=2", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		Data struct {
+			Items []storage.UpstreamAnnouncement `json:"items"`
+			Total int64                          `json:"total"`
+			Page  int                            `json:"page"`
+			Pages int                            `json:"pages"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(resp.Data.Items) != 2 || resp.Data.Total != 3 || resp.Data.Page != 1 || resp.Data.Pages != 2 {
+		t.Fatalf("unexpected page response: %#v", resp.Data)
+	}
+}
+
+func TestRateChangesPage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	db := openTestDB(t)
+	rates := storage.NewRates(db)
+	now := time.Now()
+	for i := 0; i < 3; i++ {
+		if err := rates.AppendChange(&storage.RateChangeLog{
+			ChannelID: uint((i % 2) + 1),
+			ModelName: "gpt-" + strconv.Itoa(i),
+			NewRatio:  float64(i + 1),
+			ChangedAt: now.Add(time.Duration(i) * time.Minute),
+		}); err != nil {
+			t.Fatalf("append rate change: %v", err)
+		}
+	}
+
+	r := gin.New()
+	api := r.Group("/api")
+	registerRates(api, &Deps{Rates: rates})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/rate-changes?page=1&page_size=2", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		Data struct {
+			Items []storage.RateChangeLog `json:"items"`
+			Total int64                   `json:"total"`
+			Page  int                     `json:"page"`
+			Pages int                     `json:"pages"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(resp.Data.Items) != 2 || resp.Data.Total != 3 || resp.Data.Page != 1 || resp.Data.Pages != 2 {
+		t.Fatalf("unexpected page response: %#v", resp.Data)
+	}
+	if resp.Data.Items[0].ModelName != "gpt-2" || resp.Data.Items[1].ModelName != "gpt-1" {
+		t.Fatalf("unexpected order: %#v", resp.Data.Items)
+	}
+}
+
+func TestRateChangesPageFiltersChannel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	db := openTestDB(t)
+	rates := storage.NewRates(db)
+	now := time.Now()
+	for i := 0; i < 4; i++ {
+		channelID := uint(1)
+		if i >= 2 {
+			channelID = 2
+		}
+		if err := rates.AppendChange(&storage.RateChangeLog{
+			ChannelID: channelID,
+			ModelName: "model-" + strconv.Itoa(i),
+			NewRatio:  float64(i + 1),
+			ChangedAt: now.Add(time.Duration(i) * time.Minute),
+		}); err != nil {
+			t.Fatalf("append rate change: %v", err)
+		}
+	}
+
+	r := gin.New()
+	api := r.Group("/api")
+	registerRates(api, &Deps{Rates: rates})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/rate-changes?page=1&page_size=10&channel_id=2", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		Data struct {
+			Items []storage.RateChangeLog `json:"items"`
+			Total int64                   `json:"total"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Data.Total != 2 || len(resp.Data.Items) != 2 {
+		t.Fatalf("unexpected filtered response: %#v", resp.Data)
+	}
+	for _, item := range resp.Data.Items {
+		if item.ChannelID != 2 {
+			t.Fatalf("unexpected channel id: %#v", resp.Data.Items)
+		}
 	}
 }
 
@@ -311,4 +536,59 @@ func findFirstJSONBody(s string) string {
 		}
 	}
 	return ""
+}
+
+func TestDeleteChannelDeletesAnnouncements(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	db := openTestDB(t)
+	channels := storage.NewChannels(db)
+	authSessions := storage.NewAuthSessions(db)
+	captchas := storage.NewCaptchas(db)
+	announcements := storage.NewUpstreamAnnouncements(db)
+	rates := storage.NewRates(db)
+	monLogs := storage.NewMonitorLogs(db)
+	cipher, err := crypto.NewCipher("test-secret")
+	if err != nil {
+		t.Fatalf("cipher: %v", err)
+	}
+	channelSvc := channel.NewService(channels, authSessions, captchas, announcements, rates, monLogs, cipher)
+
+	if err := channels.Create(&storage.Channel{
+		ID:             1,
+		Name:           "a",
+		Type:           storage.ChannelTypeNewAPI,
+		SiteURL:        "https://a.example.com",
+		Username:       "u",
+		PasswordCipher: "x",
+		MonitorEnabled: true,
+	}); err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	if _, err := announcements.Sync(1, []storage.UpstreamAnnouncement{{
+		ChannelID:   1,
+		SourceKey:   "a",
+		Content:     "one",
+		FirstSeenAt: time.Now(),
+	}}); err != nil {
+		t.Fatalf("sync announcements: %v", err)
+	}
+
+	r := gin.New()
+	api := r.Group("/api")
+	registerChannels(api, &Deps{Channels: channels, ChannelSvc: channelSvc})
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/channels/1", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	list, total, err := announcements.ListPage(1, 10)
+	if err != nil {
+		t.Fatalf("list announcements: %v", err)
+	}
+	if total != 0 || len(list) != 0 {
+		t.Fatalf("announcements not deleted: total=%d list=%#v", total, list)
+	}
 }

@@ -85,6 +85,14 @@ export interface RateChangeLog {
   changed_at: string
 }
 
+export interface RateChangeLogPage {
+  items: RateChangeLog[]
+  total: number
+  page: number
+  page_size: number
+  pages: number
+}
+
 export interface BalanceSnapshot {
   id: number
   channel_id: number
@@ -111,6 +119,8 @@ export interface NotificationChannel {
 export interface NotificationLog {
   id: number
   channel_id: number
+  channel_name?: string
+  channel_type?: string
   event: NotificationEvent
   subject: string
   body: string
@@ -170,8 +180,6 @@ export interface DashboardSummary {
   lowest_balance: DashboardLowest | null
   channels: DashboardChannelStat[]
   recent_rate_changes: RateChangeLog[]
-  recent_notification_logs: NotificationLog[]
-  recent_announcements: UpstreamAnnouncement[]
 }
 
 export interface BalanceTrendPoint {
@@ -197,6 +205,7 @@ export interface SystemSchedulerRetentionConfig {
   monitorLogsDays: number
   balanceSnapshotsDays: number
   notificationLogsDays: number
+  announcementsDays: number
 }
 
 export interface SystemSchedulerConfig {
@@ -305,6 +314,22 @@ export interface ChannelAPIKey {
 
 export interface ChannelAPIKeyPage {
   items: ChannelAPIKey[]
+  total: number
+  page: number
+  page_size: number
+  pages: number
+}
+
+export interface NotificationLogPage {
+  items: NotificationLog[]
+  total: number
+  page: number
+  page_size: number
+  pages: number
+}
+
+export interface UpstreamAnnouncementPage {
+  items: UpstreamAnnouncement[]
   total: number
   page: number
   page_size: number

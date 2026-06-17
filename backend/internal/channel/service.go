@@ -30,6 +30,7 @@ type Service struct {
 	Channels     *storage.Channels
 	AuthSessions *storage.AuthSessions
 	Captchas     *storage.Captchas
+	Announcements *storage.UpstreamAnnouncements
 	Rates        *storage.Rates
 	MonitorLogs  *storage.MonitorLogs
 	Cipher       *crypto.Cipher
@@ -39,6 +40,7 @@ func NewService(
 	channels *storage.Channels,
 	authSessions *storage.AuthSessions,
 	captchas *storage.Captchas,
+	announcements *storage.UpstreamAnnouncements,
 	rates *storage.Rates,
 	monitorLogs *storage.MonitorLogs,
 	cipher *crypto.Cipher,
@@ -47,6 +49,7 @@ func NewService(
 		Channels:     channels,
 		AuthSessions: authSessions,
 		Captchas:     captchas,
+		Announcements: announcements,
 		Rates:        rates,
 		MonitorLogs:  monitorLogs,
 		Cipher:       cipher,
@@ -280,6 +283,9 @@ func validateCredential(channelType storage.ChannelType, mode storage.Credential
 
 func (s *Service) Delete(id uint) error {
 	_ = s.AuthSessions.Delete(id)
+	if s.Announcements != nil {
+		_, _ = s.Announcements.DeleteByChannel(id)
+	}
 	return s.Channels.Delete(id)
 }
 

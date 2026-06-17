@@ -92,7 +92,7 @@ func main() {
 	rates := storage.NewRates(db)
 	monLogs := storage.NewMonitorLogs(db)
 
-	channelSvc := channel.NewService(channels, authSessions, captchas, rates, monLogs, cipher)
+	channelSvc := channel.NewService(channels, authSessions, captchas, announcements, rates, monLogs, cipher)
 	dispatcher := notify.NewDispatcher(notifies, cipher, log, notify.Policy{
 		BatchRateChanges:   cfg.Notifications.BatchRateChanges,
 		MinChangePct:       cfg.Notifications.MinChangePct,
@@ -102,7 +102,7 @@ func main() {
 	monitorSvc := monitor.NewService(channels, announcements, rates, monLogs, channelSvc, dispatcher, log)
 
 	schedulerFactory := func(scfg config.SchedulerConfig) *scheduler.Scheduler {
-		return scheduler.New(scfg, monitorSvc, monLogs, rates, notifies, log)
+		return scheduler.New(scfg, monitorSvc, monLogs, rates, notifies, announcements, log)
 	}
 	sch := schedulerFactory(cfg.Scheduler)
 	if err := sch.Start(); err != nil {

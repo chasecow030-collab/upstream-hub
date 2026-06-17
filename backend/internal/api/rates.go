@@ -18,12 +18,26 @@ func registerRates(g *gin.RouterGroup, d *Deps) {
 			}
 			channelID = uint(id)
 		}
-		limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
-		list, err := d.Rates.ListChanges(channelID, limit)
+		page, pageSize, err := parsePageQuery(c)
+		if err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		list, total, err := d.Rates.ListChangesPage(channelID, page, pageSize)
 		if err != nil {
 			fail(c, http.StatusInternalServerError, err)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"data": list})
+		pages := 1
+		if total > 0 {
+			pages = int((total + int64(pageSize) - 1) / int64(pageSize))
+		}
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{
+			"items":     list,
+			"total":     total,
+			"page":      page,
+			"page_size": pageSize,
+			"pages":     pages,
+		}})
 	})
 }

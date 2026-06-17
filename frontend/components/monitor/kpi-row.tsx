@@ -25,7 +25,7 @@ function countTodayChanges(changes: { changed_at: string }[]) {
 
 export function KpiRow() {
   const summary = useDashboardSummary()
-  const recentChanges = useRateChanges(100)
+  const recentChanges = useRateChanges(1, 100)
 
   const data = summary.data
   const total = data?.total_channels ?? 0
@@ -36,7 +36,7 @@ export function KpiRow() {
   const totalCost = data?.total_cost ?? 0
   const lowest = data?.lowest_balance ?? null
 
-  const todayChangeCount = countTodayChanges(recentChanges.data ?? [])
+  const todayChangeCount = countTodayChanges(recentChanges.data?.items ?? [])
 
   const kpis: Kpi[] = [
     {

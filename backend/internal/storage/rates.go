@@ -71,6 +71,34 @@ func (r *Rates) ListChanges(channelID uint, limit int) ([]RateChangeLog, error) 
 	return list, nil
 }
 
+func (r *Rates) ListChangesPage(channelID uint, page, pageSize int) ([]RateChangeLog, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+
+	q := r.db.Model(&RateChangeLog{})
+	if channelID != 0 {
+		q = q.Where("channel_id = ?", channelID)
+	}
+
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var list []RateChangeLog
+	if err := q.Order("changed_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&list).Error; err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
+}
+
 func (r *Rates) AppendBalance(s *BalanceSnapshot) error {
 	if s.SampledAt.IsZero() {
 		s.SampledAt = time.Now()

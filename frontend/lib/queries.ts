@@ -9,11 +9,14 @@ import type {
   Channel,
   CostTrendPoint,
   DashboardSummary,
-  SystemConfigResponse,
   NotificationChannel,
   NotificationLog,
+  NotificationLogPage,
   RateChangeLog,
+  RateChangeLogPage,
   RateSnapshot,
+  SystemConfigResponse,
+  UpstreamAnnouncementPage,
 } from "@/lib/api-types"
 
 export interface QueryState<T> {
@@ -140,19 +143,28 @@ export function useChannelRates(channelID: number | null) {
   return useApi<RateSnapshot[]>(channelID == null ? null : `/channels/${channelID}/rates`)
 }
 
-export function useRateChanges(limit = 20, channelID?: number) {
+export function useRateChanges(page = 1, pageSize = 20, channelID?: number) {
   const q = new URLSearchParams()
-  q.set("limit", String(limit))
+  q.set("page", String(page))
+  q.set("page_size", String(pageSize))
   if (channelID != null) q.set("channel_id", String(channelID))
-  return useApi<RateChangeLog[]>(`/rate-changes?${q.toString()}`)
+  return useApi<RateChangeLogPage>(`/rate-changes?${q.toString()}`)
 }
 
 export function useNotificationChannels() {
   return useApi<NotificationChannel[]>("/notifications/channels")
 }
 
-export function useNotificationLogs(limit = 20) {
-  return useApi<NotificationLog[]>(`/notifications/logs?limit=${limit}`)
+export function useNotificationLogs(page = 1, pageSize = 20) {
+  return useApi<NotificationLogPage>(
+    `/notifications/logs?page=${page}&page_size=${pageSize}`,
+  )
+}
+
+export function useAnnouncements(page = 1, pageSize = 20) {
+  return useApi<UpstreamAnnouncementPage>(
+    `/announcements?page=${page}&page_size=${pageSize}`,
+  )
 }
 
 export function useCaptchaConfigs(enabled = true) {

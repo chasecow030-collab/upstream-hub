@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/worryzyy/upstream-hub/internal/notify"
@@ -38,13 +37,57 @@ func registerNotifications(g *gin.RouterGroup, d *Deps) {
 	gpc.POST("/:id/test", func(c *gin.Context) { testNotify(c, d) })
 
 	g.GET("/notifications/logs", func(c *gin.Context) {
-		limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
-		list, err := d.Notifies.ListLogs(limit)
+		page, pageSize, err := parsePageQuery(c)
+		if err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		list, total, err := d.Notifies.ListLogsPage(page, pageSize)
 		if err != nil {
 			fail(c, http.StatusInternalServerError, err)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"data": list})
+		channels, err := d.Notifies.ListChannels()
+		if err != nil {
+			fail(c, http.StatusInternalServerError, err)
+			return
+		}
+		channelMeta := make(map[uint]gin.H, len(channels))
+		for _, ch := range channels {
+			channelMeta[ch.ID] = gin.H{
+				"channel_name": ch.Name,
+				"channel_type": ch.Type,
+			}
+		}
+		items := make([]gin.H, 0, len(list))
+		for _, item := range list {
+			meta := channelMeta[item.ChannelID]
+			row := gin.H{
+				"id":            item.ID,
+				"channel_id":    item.ChannelID,
+				"event":         item.Event,
+				"subject":       item.Subject,
+				"body":          item.Body,
+				"success":       item.Success,
+				"error_message": item.ErrorMessage,
+				"sent_at":       item.SentAt,
+			}
+			for k, v := range meta {
+				row[k] = v
+			}
+			items = append(items, row)
+		}
+		pages := 1
+		if total > 0 {
+			pages = int((total + int64(pageSize) - 1) / int64(pageSize))
+		}
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{
+			"items":     items,
+			"total":     total,
+			"page":      page,
+			"page_size": pageSize,
+			"pages":     pages,
+		}})
 	})
 }
 
@@ -159,7 +202,7 @@ func testNotify(c *gin.Context, d *Deps) {
 		return
 	}
 	msg := notify.Message{
-		Subject: "测试通知",
+		Subject: "[AI 聚合监控] 测试通知",
 		Body:    "这是一条来自 upstream-hub 的测试消息。",
 	}
 	if err := d.Dispatcher.Send(c.Request.Context(), ch, msg); err != nil {

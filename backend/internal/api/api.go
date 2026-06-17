@@ -90,6 +90,7 @@ func Register(r *gin.Engine, d *Deps) {
 		registerChannels(api, d)
 		registerCaptchas(api, d)
 		registerNotifications(api, d)
+		registerAnnouncements(api, d)
 		registerRates(api, d)
 		registerMonitorLogs(api, d)
 		registerDashboard(api, d)

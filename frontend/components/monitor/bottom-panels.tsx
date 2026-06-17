@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { toast } from "sonner"
 import {
   AlertTriangle,
@@ -25,7 +25,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { useCaptchaConfigs, useDashboardSummary, useNotificationChannels } from "@/lib/queries"
+import {
+  useAnnouncements,
+  useCaptchaConfigs,
+  useDashboardSummary,
+  useNotificationChannels,
+  useNotificationLogs,
+} from "@/lib/queries"
 import { apiFetch } from "@/lib/api"
 import { useTriggerRefresh } from "@/lib/refresh-context"
 import { channelTypeLabel, dateTime, relativeTime } from "@/lib/format"
@@ -38,6 +44,8 @@ import type {
   NotificationChannel,
   NotificationEvent,
   NotificationChannelType,
+  NotificationLog,
+  NotificationLogPage,
   UpstreamAnnouncement,
 } from "@/lib/api-types"
 
@@ -50,62 +58,269 @@ const eventMeta: Record<NotificationEvent, { icon: LucideIcon; cls: string }> = 
   monitor_failed: { icon: ShieldX, cls: "text-danger" },
 }
 
+const FEED_PREVIEW_SIZE = 10
+const FEED_DIALOG_SIZE = 20
+
 export function AlertFeed() {
-  const summary = useDashboardSummary()
-  const items = summary.data?.recent_notification_logs ?? []
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const [feed, setFeed] = useState<NotificationLog[]>([])
+  const [feedMeta, setFeedMeta] = useState<{ total: number; pages: number }>({
+    total: 0,
+    pages: 1,
+  })
+  const [feedLoading, setFeedLoading] = useState(false)
+  const [feedError, setFeedError] = useState<string | null>(null)
+  const preview = useNotificationLogs(1, FEED_PREVIEW_SIZE)
+  const items = preview.data?.items ?? []
+
+  function loadNextPage() {
+    if (feedLoading || page >= feedMeta.pages) return
+    setPage((prev) => prev + 1)
+  }
+
+  useEffect(() => {
+    if (!detailOpen) return
+    let cancelled = false
+    setFeedLoading(true)
+    setFeedError(null)
+    apiFetch<NotificationLogPage>(
+      `/notifications/logs?page=${page}&page_size=${FEED_DIALOG_SIZE}`,
+    )
+      .then((res) => {
+        if (cancelled) return
+        const next = Array.isArray(res?.items) ? res.items : []
+        setFeed((prev) => (page === 1 ? next : [...prev, ...next]))
+        setFeedMeta({
+          total: res?.total ?? 0,
+          pages: Math.max(1, res?.pages ?? 1),
+        })
+      })
+      .catch((e) => {
+        if (cancelled) return
+        const err = e as Error
+        setFeedError(err.message || "加载告警记录失败")
+      })
+      .finally(() => {
+        if (!cancelled) setFeedLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [detailOpen, page])
+
+  function openDetail() {
+    setFeed([])
+    setFeedMeta({ total: 0, pages: 1 })
+    setFeedError(null)
+    setPage(1)
+    setDetailOpen(true)
+  }
 
   return (
-    <Card className="border border-border shadow-none lg:h-100">
-      <CardHeader className="flex shrink-0 flex-row items-center justify-between pb-2">
-        <CardTitle className="text-base font-semibold">{"告警动态"}</CardTitle>
-        <span className="text-xs text-muted-foreground">{items.length > 0 ? `最近 ${items.length} 条` : ""}</span>
-      </CardHeader>
-      <CardContent className="min-h-0 flex-1 px-0">
-        {summary.loading ? (
-          <p className="px-6 py-4 text-xs text-muted-foreground">{"加载中…"}</p>
-        ) : items.length === 0 ? (
-          <p className="px-6 py-4 text-xs text-muted-foreground">{"暂无告警记录"}</p>
-        ) : (
-          <ScrollArea type="hover" className="h-full">
+    <>
+      <Card className="border border-border shadow-none lg:h-100">
+        <CardHeader className="flex shrink-0 flex-row items-center justify-between pb-2">
+          <CardTitle className="text-base font-semibold">{"告警动态"}</CardTitle>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-muted-foreground">
+              {preview.data?.total ? `共 ${preview.data.total} 条` : ""}
+            </span>
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={openDetail}>
+                {"查看更多"}
+              </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="min-h-0 flex-1 px-0">
+          {preview.loading ? (
+            <p className="px-6 py-4 text-xs text-muted-foreground">{"加载中…"}</p>
+          ) : items.length === 0 ? (
+            <p className="px-6 py-4 text-xs text-muted-foreground">{"暂无告警记录"}</p>
+          ) : (
+            <ScrollArea type="hover" className="h-full">
+              <ul className="divide-y divide-border">
+                {items.map((a) => {
+                  const meta = eventMeta[a.event] ?? { icon: AlertTriangle, cls: "text-muted-foreground" }
+                  return (
+                    <li key={a.id} className="flex items-center justify-between gap-3 px-6 py-3">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <meta.icon className={cn("size-4 shrink-0", meta.cls)} />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm text-foreground">{a.subject}</p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {a.channel_name
+                              ? `${a.channel_name}${a.channel_type ? ` · ${channelTypeLabel(a.channel_type)}` : ""}`
+                              : `渠道 #${a.channel_id}${a.channel_type ? ` · ${channelTypeLabel(a.channel_type)}` : ""}`}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-xs text-muted-foreground">{relativeTime(a.sent_at)}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </ScrollArea>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
+        <DialogContent className="max-h-[85vh] overflow-hidden sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>{"告警动态"}</DialogTitle>
+          </DialogHeader>
+          <ScrollArea
+            className="max-h-[60vh] rounded-md border border-border"
+            onScrollCapture={(e) => {
+              const target = e.target as HTMLElement
+              if (target.scrollTop + target.clientHeight >= target.scrollHeight - 32) {
+                loadNextPage()
+              }
+            }}
+          >
             <ul className="divide-y divide-border">
-              {items.map((a) => {
+              {feed.map((a) => {
                 const meta = eventMeta[a.event] ?? { icon: AlertTriangle, cls: "text-muted-foreground" }
                 return (
-                  <li key={a.id} className="flex items-center justify-between gap-3 px-6 py-3">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <meta.icon className={cn("size-4 shrink-0", meta.cls)} />
-                      <span className="truncate text-sm text-foreground">{a.subject}</span>
+                  <li key={a.id} className="px-4 py-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <meta.icon className={cn("mt-0.5 size-4 shrink-0", meta.cls)} />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground">{a.subject}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            {a.channel_name
+                              ? `${a.channel_name}${a.channel_type ? ` · ${channelTypeLabel(a.channel_type)}` : ""}`
+                              : `渠道 #${a.channel_id}${a.channel_type ? ` · ${channelTypeLabel(a.channel_type)}` : ""}`}
+                          </p>
+                          {a.body ? (
+                            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                              {a.body}
+                            </p>
+                          ) : null}
+                          {!a.success && a.error_message ? (
+                            <p className="mt-1 text-xs leading-5 text-danger">{a.error_message}</p>
+                          ) : null}
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {relativeTime(a.sent_at)}
+                      </span>
                     </div>
-                    <span className="shrink-0 text-xs text-muted-foreground">{relativeTime(a.sent_at)}</span>
                   </li>
                 )
               })}
+              {feedLoading && feed.length === 0 ? (
+                <li className="px-4 py-6 text-sm text-muted-foreground">{"加载中…"}</li>
+              ) : null}
+              {!feedLoading && feed.length === 0 ? (
+                <li className="px-4 py-6 text-sm text-muted-foreground">{"暂无告警记录"}</li>
+              ) : null}
+              {feedLoading && feed.length > 0 ? (
+                <li className="px-4 py-3 text-xs text-muted-foreground">{"加载更多中…"}</li>
+              ) : null}
             </ul>
           </ScrollArea>
-        )}
-      </CardContent>
-    </Card>
+          {feedError ? <p className="text-sm text-danger">{feedError}</p> : null}
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">
+              {feedMeta.total > 0 ? `已加载 ${feed.length} / ${feedMeta.total} 条` : ""}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={feedLoading || page >= feedMeta.pages}
+              onClick={loadNextPage}
+            >
+              {feedLoading && page > 1 ? "加载中…" : "查看更多"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 
 export function UpstreamAnnouncements() {
   const summary = useDashboardSummary()
+  const preview = useAnnouncements(1, FEED_PREVIEW_SIZE)
   const [active, setActive] = useState<UpstreamAnnouncement | null>(null)
-  const items = summary.data?.recent_announcements ?? []
+  const [detailOpen, setDetailOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const [feed, setFeed] = useState<UpstreamAnnouncement[]>([])
+  const [feedMeta, setFeedMeta] = useState<{ total: number; pages: number }>({
+    total: 0,
+    pages: 1,
+  })
+  const [feedLoading, setFeedLoading] = useState(false)
+  const [feedError, setFeedError] = useState<string | null>(null)
+  const items = preview.data?.items ?? []
   const channels = summary.data?.channels ?? []
 
   const channelByID = new Map(channels.map((c) => [c.id, c] as const))
   const activeChannel = active ? channelByID.get(active.channel_id) : null
+
+  function loadNextPage() {
+    if (feedLoading || page >= feedMeta.pages) return
+    setPage((prev) => prev + 1)
+  }
+
+  useEffect(() => {
+    if (!detailOpen) return
+    let cancelled = false
+    setFeedLoading(true)
+    setFeedError(null)
+    apiFetch<{ items: UpstreamAnnouncement[]; total: number; pages: number }>(
+      `/announcements?page=${page}&page_size=${FEED_DIALOG_SIZE}`,
+    )
+      .then((res) => {
+        if (cancelled) return
+        const next = Array.isArray(res?.items) ? res.items : []
+        setFeed((prev) => (page === 1 ? next : [...prev, ...next]))
+        setFeedMeta({
+          total: res?.total ?? 0,
+          pages: Math.max(1, res?.pages ?? 1),
+        })
+      })
+      .catch((e) => {
+        if (cancelled) return
+        const err = e as Error
+        setFeedError(err.message || "加载上游公告失败")
+      })
+      .finally(() => {
+        if (!cancelled) setFeedLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [detailOpen, page])
+
+  function openDetail() {
+    setFeed([])
+    setFeedMeta({ total: 0, pages: 1 })
+    setFeedError(null)
+    setPage(1)
+    setDetailOpen(true)
+  }
 
   return (
     <>
       <Card className="border border-border shadow-none lg:h-100">
         <CardHeader className="flex shrink-0 flex-row items-center justify-between pb-2">
           <CardTitle className="text-base font-semibold">{"上游公告"}</CardTitle>
-          <span className="text-xs text-muted-foreground">{items.length > 0 ? `最近 ${items.length} 条` : ""}</span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-muted-foreground">
+              {preview.data?.total ? `共 ${preview.data.total} 条` : ""}
+            </span>
+            {preview.data?.total && preview.data.total > items.length ? (
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={openDetail}>
+                {"查看更多"}
+              </Button>
+            ) : null}
+          </div>
         </CardHeader>
         <CardContent className="min-h-0 flex-1 px-0">
-          {summary.loading ? (
+          {preview.loading ? (
             <p className="px-6 py-4 text-xs text-muted-foreground">{"加载中…"}</p>
           ) : items.length === 0 ? (
             <p className="px-6 py-4 text-xs text-muted-foreground">{"暂无上游公告"}</p>
@@ -178,6 +393,81 @@ export function UpstreamAnnouncements() {
               ) : null}
             </>
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
+        <DialogContent className="max-h-[85vh] overflow-hidden sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>{"上游公告"}</DialogTitle>
+          </DialogHeader>
+          <ScrollArea
+            className="max-h-[60vh] rounded-md border border-border"
+            onScrollCapture={(e) => {
+              const target = e.target as HTMLElement
+              if (target.scrollTop + target.clientHeight >= target.scrollHeight - 32) {
+                loadNextPage()
+              }
+            }}
+          >
+            <ul className="divide-y divide-border">
+              {feed.map((item) => {
+                const ch = channelByID.get(item.channel_id)
+                const when = item.published_at || item.first_seen_at
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="block w-full px-4 py-3 text-left transition-colors hover:bg-muted/40"
+                      onClick={() => setActive(item)}
+                    >
+                      <div className="mb-1.5 flex min-w-0 items-center gap-2">
+                        <span className="truncate text-sm font-medium text-foreground">
+                          {announcementTitle(item)}
+                        </span>
+                        {item.type ? (
+                          <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
+                            {item.type}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <div className="flex min-w-0 items-center justify-between gap-3">
+                        <span className="truncate text-xs text-muted-foreground">
+                          {ch ? `${ch.name} · ${channelTypeLabel(ch.type)}` : `渠道 #${item.channel_id}`}
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {relativeTime(when)}
+                        </span>
+                      </div>
+                    </button>
+                  </li>
+                )
+              })}
+              {feedLoading && feed.length === 0 ? (
+                <li className="px-4 py-6 text-sm text-muted-foreground">{"加载中…"}</li>
+              ) : null}
+              {!feedLoading && feed.length === 0 ? (
+                <li className="px-4 py-6 text-sm text-muted-foreground">{"暂无上游公告"}</li>
+              ) : null}
+              {feedLoading && feed.length > 0 ? (
+                <li className="px-4 py-3 text-xs text-muted-foreground">{"加载更多中…"}</li>
+              ) : null}
+            </ul>
+          </ScrollArea>
+          {feedError ? <p className="text-sm text-danger">{feedError}</p> : null}
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">
+              {feedMeta.total > 0 ? `已加载 ${feed.length} / ${feedMeta.total} 条` : ""}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={feedLoading || page >= feedMeta.pages}
+              onClick={loadNextPage}
+            >
+              {feedLoading && page > 1 ? "加载中…" : "查看更多"}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </>
@@ -320,14 +610,14 @@ const notifyTypeIcon: Partial<Record<NotificationChannelType, LucideIcon>> = {
 
 export function NotificationStatus() {
   const { data, loading } = useNotificationChannels()
-  const summary = useDashboardSummary()
+  const logs = useNotificationLogs(1, 10)
   const refresh = useTriggerRefresh()
   const { confirm, dialog: confirmDialog } = useConfirm()
   const [editing, setEditing] = useState<NotificationChannel | null>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState<number | null>(null)
 
-  const totalLogs = summary.data?.recent_notification_logs ?? []
+  const totalLogs = logs.data?.items ?? []
   const lastSent = totalLogs.length > 0 ? totalLogs[0] : null
   const recentFailed = totalLogs.filter((l) => !l.success).length
 

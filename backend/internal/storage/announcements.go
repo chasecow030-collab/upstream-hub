@@ -24,6 +24,27 @@ func (r *UpstreamAnnouncements) ListLatest(limit int) ([]UpstreamAnnouncement, e
 	return list, nil
 }
 
+func (r *UpstreamAnnouncements) ListPage(page, pageSize int) ([]UpstreamAnnouncement, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	var total int64
+	if err := r.db.Model(&UpstreamAnnouncement{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var list []UpstreamAnnouncement
+	if err := r.db.Order("first_seen_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&list).Error; err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
+}
+
 func (r *UpstreamAnnouncements) CountByChannel(channelID uint) (int64, error) {
 	var n int64
 	if err := r.db.Model(&UpstreamAnnouncement{}).Where("channel_id = ?", channelID).Count(&n).Error; err != nil {
@@ -56,6 +77,16 @@ func (r *UpstreamAnnouncements) Sync(channelID uint, list []UpstreamAnnouncement
 		}
 	}
 	return newItems, nil
+}
+
+func (r *UpstreamAnnouncements) DeleteByChannel(channelID uint) (int64, error) {
+	res := r.db.Where("channel_id = ?", channelID).Delete(&UpstreamAnnouncement{})
+	return res.RowsAffected, res.Error
+}
+
+func (r *UpstreamAnnouncements) DeleteBefore(cutoff time.Time) (int64, error) {
+	res := r.db.Where("first_seen_at < ?", cutoff).Delete(&UpstreamAnnouncement{})
+	return res.RowsAffected, res.Error
 }
 
 func (r *UpstreamAnnouncements) Exists(channelID uint, sourceKey string) (bool, error) {

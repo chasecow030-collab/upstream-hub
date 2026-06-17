@@ -286,6 +286,79 @@ func TestUpstreamAnnouncementsListLatest(t *testing.T) {
 	}
 }
 
+func TestUpstreamAnnouncementsDeleteByChannel(t *testing.T) {
+	db := openTestDB(t)
+	announcements := NewUpstreamAnnouncements(db)
+
+	now := time.Now()
+	if _, err := announcements.Sync(1, []UpstreamAnnouncement{{
+		SourceKey:   "a",
+		Content:     "one",
+		FirstSeenAt: now,
+	}}); err != nil {
+		t.Fatalf("sync announcements: %v", err)
+	}
+	if _, err := announcements.Sync(2, []UpstreamAnnouncement{{
+		SourceKey:   "b",
+		Content:     "two",
+		FirstSeenAt: now,
+	}}); err != nil {
+		t.Fatalf("sync announcements: %v", err)
+	}
+
+	rows, err := announcements.DeleteByChannel(1)
+	if err != nil {
+		t.Fatalf("delete by channel: %v", err)
+	}
+	if rows != 1 {
+		t.Fatalf("rows = %d, want 1", rows)
+	}
+	list, total, err := announcements.ListPage(1, 10)
+	if err != nil {
+		t.Fatalf("list page: %v", err)
+	}
+	if total != 1 || len(list) != 1 || list[0].ChannelID != 2 {
+		t.Fatalf("unexpected remaining announcements: total=%d list=%#v", total, list)
+	}
+}
+
+func TestUpstreamAnnouncementsDeleteBefore(t *testing.T) {
+	db := openTestDB(t)
+	announcements := NewUpstreamAnnouncements(db)
+
+	oldTime := time.Now().AddDate(0, 0, -10)
+	newTime := time.Now()
+	if _, err := announcements.Sync(1, []UpstreamAnnouncement{{
+		SourceKey:   "old",
+		Content:     "old",
+		FirstSeenAt: oldTime,
+	}}); err != nil {
+		t.Fatalf("sync announcements: %v", err)
+	}
+	if _, err := announcements.Sync(1, []UpstreamAnnouncement{{
+		SourceKey:   "new",
+		Content:     "new",
+		FirstSeenAt: newTime,
+	}}); err != nil {
+		t.Fatalf("sync announcements: %v", err)
+	}
+
+	rows, err := announcements.DeleteBefore(time.Now().AddDate(0, 0, -5))
+	if err != nil {
+		t.Fatalf("delete before: %v", err)
+	}
+	if rows != 1 {
+		t.Fatalf("rows = %d, want 1", rows)
+	}
+	list, total, err := announcements.ListPage(1, 10)
+	if err != nil {
+		t.Fatalf("list page: %v", err)
+	}
+	if total != 1 || len(list) != 1 || list[0].SourceKey != "new" {
+		t.Fatalf("unexpected remaining announcements: total=%d list=%#v", total, list)
+	}
+}
+
 func TestUpdateCosts(t *testing.T) {
 	db := openTestDB(t)
 	channels := NewChannels(db)

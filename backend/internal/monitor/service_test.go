@@ -123,7 +123,7 @@ func TestRefreshRatesSyncAnnouncementsAndNotify(t *testing.T) {
 		t.Fatalf("create channel: %v", err)
 	}
 
-	channelSvc := channel.NewService(channels, authSessions, captchas, rates, monitorLogs, cipher)
+	channelSvc := channel.NewService(channels, authSessions, captchas, announcements, rates, monitorLogs, cipher)
 	dispatcher := notify.NewDispatcher(notifies, cipher, slog.New(slog.NewTextHandler(io.Discard, nil)), notify.Policy{
 		SendMaxAttempts: 1,
 	})

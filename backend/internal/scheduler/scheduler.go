@@ -20,6 +20,7 @@ type Scheduler struct {
 	monLogs  *storage.MonitorLogs
 	rates    *storage.Rates
 	notifies *storage.Notifications
+	announcements *storage.UpstreamAnnouncements
 }
 
 func New(
@@ -28,16 +29,18 @@ func New(
 	monLogs *storage.MonitorLogs,
 	rates *storage.Rates,
 	notifies *storage.Notifications,
+	announcements *storage.UpstreamAnnouncements,
 	log *slog.Logger,
 ) *Scheduler {
 	return &Scheduler{
-		cfg:      cfg,
-		log:      log,
-		cron:     cron.New(cron.WithSeconds()),
-		monitor:  m,
-		monLogs:  monLogs,
-		rates:    rates,
-		notifies: notifies,
+		cfg:           cfg,
+		log:           log,
+		cron:          cron.New(cron.WithSeconds()),
+		monitor:       m,
+		monLogs:       monLogs,
+		rates:         rates,
+		notifies:      notifies,
+		announcements: announcements,
 	}
 }
 
@@ -87,7 +90,10 @@ func (s *Scheduler) runRates() {
 
 func (s *Scheduler) hasRetention() bool {
 	r := s.cfg.Retention
-	return r.MonitorLogsDays > 0 || r.BalanceSnapshotsDays > 0 || r.NotificationLogsDays > 0
+	return r.MonitorLogsDays > 0 ||
+		r.BalanceSnapshotsDays > 0 ||
+		r.NotificationLogsDays > 0 ||
+		r.AnnouncementsDays > 0
 }
 
 // runRetention 按配置删除过期历史。任一表失败不影响其它，全部错误写日志。
@@ -129,6 +135,16 @@ func (s *Scheduler) runRetention() {
 			s.log.Warn("retention notification_logs failed", "err", err)
 		} else if n > 0 {
 			s.log.Info("retention notification_logs deleted", "rows", n, "before", cutoff)
+		}
+	}
+
+	if r.AnnouncementsDays > 0 && s.announcements != nil {
+		cutoff := now.AddDate(0, 0, -r.AnnouncementsDays)
+		n, err := s.announcements.DeleteBefore(cutoff)
+		if err != nil {
+			s.log.Warn("retention announcements failed", "err", err)
+		} else if n > 0 {
+			s.log.Info("retention announcements deleted", "rows", n, "before", cutoff)
 		}
 	}
 }

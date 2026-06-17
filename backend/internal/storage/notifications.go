@@ -59,6 +59,27 @@ func (r *Notifications) ListLogs(limit int) ([]NotificationLog, error) {
 	return list, nil
 }
 
+func (r *Notifications) ListLogsPage(page, pageSize int) ([]NotificationLog, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	var total int64
+	if err := r.db.Model(&NotificationLog{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var list []NotificationLog
+	if err := r.db.Order("sent_at DESC").
+		Offset((page - 1) * pageSize).
+		Limit(pageSize).
+		Find(&list).Error; err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
+}
+
 // DeleteLogsBefore 删除 sent_at < cutoff 的通知日志，返回删除行数。
 func (r *Notifications) DeleteLogsBefore(cutoff time.Time) (int64, error) {
 	res := r.db.Where("sent_at < ?", cutoff).Delete(&NotificationLog{})
