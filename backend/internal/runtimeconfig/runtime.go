@@ -108,10 +108,15 @@ func (m *Manager) ApplyFromFile() (*ApplyResult, error) {
 
 	if dispatcher != nil {
 		dispatcher.UpdatePolicy(notify.Policy{
-			BatchRateChanges:   cfg.Notifications.BatchRateChanges,
-			MinChangePct:       cfg.Notifications.MinChangePct,
-			BalanceLowCooldown: time.Duration(cfg.Notifications.BalanceLowCooldownMinutes) * time.Minute,
-			SendMaxAttempts:    cfg.Notifications.SendMaxAttempts,
+			BatchRateChanges:                         cfg.Notifications.BatchRateChanges,
+			MinChangePct:                             cfg.Notifications.MinChangePct,
+			BalanceLowCooldown:                       time.Duration(cfg.Notifications.BalanceLowCooldownMinutes) * time.Minute,
+			SubscriptionDailyRemainingThresholdPct:   cfg.Notifications.SubscriptionDailyRemainingThresholdPct,
+			SubscriptionWeeklyRemainingThresholdPct:  cfg.Notifications.SubscriptionWeeklyRemainingThresholdPct,
+			SubscriptionMonthlyRemainingThresholdPct: cfg.Notifications.SubscriptionMonthlyRemainingThresholdPct,
+			SubscriptionExpiryThreshold:              time.Duration(cfg.Notifications.SubscriptionExpiryThresholdHours) * time.Hour,
+			SubscriptionAlertCooldown:                time.Duration(cfg.Notifications.SubscriptionAlertCooldownMinutes) * time.Minute,
+			SendMaxAttempts:                          cfg.Notifications.SendMaxAttempts,
 		})
 	}
 

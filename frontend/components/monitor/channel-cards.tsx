@@ -7,6 +7,7 @@ import {
   ChevronDown,
   CreditCard,
   KeyRound,
+  LineChart,
   Loader2,
   LogIn,
   Pause,
@@ -37,6 +38,10 @@ import { ChannelFormDialog } from "@/components/monitor/channel-form-dialog"
 import { ChannelRedeemDialog } from "@/components/monitor/channel-redeem-dialog"
 import { ChannelRechargeDialog } from "@/components/monitor/channel-recharge-dialog"
 import { ChannelAPIKeysDialog } from "@/components/monitor/channel-api-keys-dialog"
+import {
+  ChannelSubscriptionUsageDialog,
+  ChannelSubscriptionUsageSummary,
+} from "@/components/monitor/channel-subscription-usage-dialog"
 
 type Status = "healthy" | "low" | "failed" | "idle"
 
@@ -283,6 +288,7 @@ export function ChannelCards() {
   const [redeeming, setRedeeming] = useState<Channel | null>(null)
   const [recharging, setRecharging] = useState<Channel | null>(null)
   const [managingKeys, setManagingKeys] = useState<Channel | null>(null)
+  const [viewingUsage, setViewingUsage] = useState<Channel | null>(null)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   // 每个渠道当前 sync 进度（最新一条事件） + 历史事件
   const [syncState, setSyncState] = useState<Record<number, ChannelSyncState>>({})
@@ -571,6 +577,7 @@ export function ChannelCards() {
                 </div>
 
                 <InlineRates channelID={c.id} />
+                <ChannelSubscriptionUsageSummary channel={c} />
 
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   <Button
@@ -622,6 +629,17 @@ export function ChannelCards() {
                     <KeyRound className="size-3" />
                     {"密钥"}
                   </Button>
+                  {c.type === "sub2api" && c.subscription_enabled ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1 text-xs"
+                      onClick={() => setViewingUsage(c)}
+                    >
+                      <LineChart className="size-3" />
+                      {"用量"}
+                    </Button>
+                  ) : null}
                   <Button
                     variant="outline"
                     size="sm"
@@ -721,6 +739,14 @@ export function ChannelCards() {
           if (!v) setManagingKeys(null)
         }}
         channel={managingKeys}
+      />
+
+      <ChannelSubscriptionUsageDialog
+        open={viewingUsage != null}
+        onOpenChange={(v) => {
+          if (!v) setViewingUsage(null)
+        }}
+        channel={viewingUsage}
       />
 
       {confirmDialog}

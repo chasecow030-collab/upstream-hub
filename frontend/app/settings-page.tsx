@@ -581,6 +581,119 @@ export default function SettingsPage() {
                 />
               </Field>
               <Field
+                label="每日剩余提醒百分比"
+                description="Sub2API 订阅每日剩余额度低于该百分比时提醒，0 为关闭。"
+              >
+                <Input
+                  type="number"
+                  step="0.1"
+                  value={String(form.notifications.subscriptionDailyRemainingThresholdPct)}
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            notifications: {
+                              ...prev.notifications,
+                              subscriptionDailyRemainingThresholdPct: Number(e.target.value || 0),
+                            },
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field
+                label="每周剩余提醒百分比"
+                description="Sub2API 订阅每周剩余额度低于该百分比时提醒，0 为关闭。"
+              >
+                <Input
+                  type="number"
+                  step="0.1"
+                  value={String(form.notifications.subscriptionWeeklyRemainingThresholdPct)}
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            notifications: {
+                              ...prev.notifications,
+                              subscriptionWeeklyRemainingThresholdPct: Number(e.target.value || 0),
+                            },
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field
+                label="每月剩余提醒百分比"
+                description="Sub2API 订阅每月剩余额度低于该百分比时提醒，0 为关闭。"
+              >
+                <Input
+                  type="number"
+                  step="0.1"
+                  value={String(form.notifications.subscriptionMonthlyRemainingThresholdPct)}
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            notifications: {
+                              ...prev.notifications,
+                              subscriptionMonthlyRemainingThresholdPct: Number(e.target.value || 0),
+                            },
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field
+                label="订阅到期提醒小时"
+                description="Sub2API 订阅剩余小时数低于该值时提醒，0 为关闭。"
+              >
+                <Input
+                  type="number"
+                  value={String(form.notifications.subscriptionExpiryThresholdHours)}
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            notifications: {
+                              ...prev.notifications,
+                              subscriptionExpiryThresholdHours: num(e.target.value),
+                            },
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field
+                label="订阅提醒冷却分钟"
+                description="同一渠道同一类订阅提醒的冷却时间。"
+              >
+                <Input
+                  type="number"
+                  value={String(form.notifications.subscriptionAlertCooldownMinutes)}
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            notifications: {
+                              ...prev.notifications,
+                              subscriptionAlertCooldownMinutes: num(e.target.value),
+                            },
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field
                 label="通知最大重试次数"
                 description="发送失败后的最大尝试次数。"
               >

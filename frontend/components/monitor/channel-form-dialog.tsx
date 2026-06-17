@@ -65,6 +65,7 @@ interface FormState {
   monitor_enabled: boolean
   turnstile_enabled: boolean
   ignore_announcements: boolean
+  subscription_enabled: boolean
   captcha_config_id: string // "" 表示不绑定
 }
 
@@ -83,6 +84,7 @@ function initialState(c?: Channel | null): FormState {
     monitor_enabled: c?.monitor_enabled ?? true,
     turnstile_enabled: c?.turnstile_enabled ?? false,
     ignore_announcements: c?.ignore_announcements ?? false,
+    subscription_enabled: c?.subscription_enabled ?? false,
     captcha_config_id: c?.captcha_config_id != null ? String(c.captcha_config_id) : "",
   }
 }
@@ -120,6 +122,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
 
   const isEdit = !!channel
   const isTokenMode = form.credential_mode === "token"
+  const supportsSubscription = form.type === "sub2api"
   // 编辑模式下，若 credential_mode 没变，token / password 都可以留空表示不修改。
   const modeChanged = isEdit && form.credential_mode !== (channel?.credential_mode ?? "password")
 
@@ -183,6 +186,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
           monitor_enabled: form.monitor_enabled,
           turnstile_enabled: !isTokenMode && form.turnstile_enabled,
           ignore_announcements: form.ignore_announcements,
+          subscription_enabled: supportsSubscription && form.subscription_enabled,
           captcha_config_id: captchaConfigID,
         }
         if (!isTokenMode && form.password) body.password = form.password
@@ -206,6 +210,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
             monitor_enabled: form.monitor_enabled,
             turnstile_enabled: !isTokenMode && form.turnstile_enabled,
             ignore_announcements: form.ignore_announcements,
+            subscription_enabled: supportsSubscription && form.subscription_enabled,
             captcha_config_id: captchaConfigID,
           }),
         })
@@ -460,6 +465,20 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
               disabled={submitting}
             />
           </div>
+
+          {supportsSubscription ? (
+            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+              <div>
+                <p className="text-sm font-medium">启用订阅购买</p>
+                <p className="text-xs text-muted-foreground">开启后充值弹窗显示订阅购买</p>
+              </div>
+              <Switch
+                checked={form.subscription_enabled}
+                onCheckedChange={(v) => setForm({ ...form, subscription_enabled: v })}
+                disabled={submitting}
+              />
+            </div>
+          ) : null}
 
           {/* Turnstile / 打码：token 模式下整段不展示 */}
           {!isTokenMode ? (

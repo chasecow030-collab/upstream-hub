@@ -615,12 +615,13 @@ func TestChannelCreateAndUpdateIgnoreAnnouncements(t *testing.T) {
 	registerChannels(api, &Deps{Channels: channels, ChannelSvc: channelSvc, Notifies: notifies})
 
 	createReq := httptest.NewRequest(http.MethodPost, "/api/channels", strings.NewReader(`{
-		"name":"demo",
-		"type":"newapi",
-		"site_url":"https://a.example.com",
-		"username":"u",
-		"password":"p",
-		"ignore_announcements":true
+			"name":"demo",
+			"type":"sub2api",
+			"site_url":"https://a.example.com",
+			"username":"u",
+			"password":"p",
+		"ignore_announcements":true,
+		"subscription_enabled":true
 	}`))
 	createReq.Header.Set("Content-Type", "application/json")
 	createRec := httptest.NewRecorder()
@@ -636,9 +637,13 @@ func TestChannelCreateAndUpdateIgnoreAnnouncements(t *testing.T) {
 	if !ch.IgnoreAnnouncements {
 		t.Fatalf("ignore_announcements = false, want true")
 	}
+	if !ch.SubscriptionEnabled {
+		t.Fatalf("subscription_enabled = false, want true")
+	}
 
 	updateReq := httptest.NewRequest(http.MethodPut, "/api/channels/1", strings.NewReader(`{
-		"ignore_announcements":false
+		"ignore_announcements":false,
+		"subscription_enabled":false
 	}`))
 	updateReq.Header.Set("Content-Type", "application/json")
 	updateRec := httptest.NewRecorder()
@@ -652,5 +657,30 @@ func TestChannelCreateAndUpdateIgnoreAnnouncements(t *testing.T) {
 	}
 	if ch.IgnoreAnnouncements {
 		t.Fatalf("ignore_announcements = true, want false")
+	}
+	if ch.SubscriptionEnabled {
+		t.Fatalf("subscription_enabled = true, want false")
+	}
+
+	newAPIReq := httptest.NewRequest(http.MethodPost, "/api/channels", strings.NewReader(`{
+		"name":"demo-newapi",
+		"type":"newapi",
+		"site_url":"https://b.example.com",
+		"username":"u",
+		"password":"p",
+		"subscription_enabled":true
+	}`))
+	newAPIReq.Header.Set("Content-Type", "application/json")
+	newAPIRec := httptest.NewRecorder()
+	r.ServeHTTP(newAPIRec, newAPIReq)
+	if newAPIRec.Code != http.StatusOK {
+		t.Fatalf("newapi create status = %d body = %s", newAPIRec.Code, newAPIRec.Body.String())
+	}
+	newAPICh, err := channels.FindByID(2)
+	if err != nil {
+		t.Fatalf("find newapi channel: %v", err)
+	}
+	if newAPICh.SubscriptionEnabled {
+		t.Fatalf("newapi subscription_enabled = true, want false")
 	}
 }

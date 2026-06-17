@@ -47,6 +47,7 @@ type Channel struct {
 	CredentialMode      CredentialMode `gorm:"size:16;not null;default:'password'" json:"credential_mode"`
 	TurnstileEnabled    bool           `gorm:"default:false" json:"turnstile_enabled"`
 	IgnoreAnnouncements bool           `gorm:"default:false" json:"ignore_announcements"`
+	SubscriptionEnabled bool           `gorm:"default:false" json:"subscription_enabled"`
 	CaptchaConfigID     *uint          `json:"captcha_config_id,omitempty"`
 	BalanceThreshold    float64        `gorm:"default:0" json:"balance_threshold"`
 	MonitorEnabled      bool           `gorm:"default:true" json:"monitor_enabled"`
@@ -209,12 +210,16 @@ func (NotificationChannel) TableName() string { return "notification_channels" }
 type NotificationEvent string
 
 const (
-	EventBalanceLow    NotificationEvent = "balance_low"
-	EventRateChanged   NotificationEvent = "rate_changed"
-	EventAnnouncement  NotificationEvent = "announcement"
-	EventLoginFailed   NotificationEvent = "login_failed"
-	EventCaptchaFailed NotificationEvent = "captcha_failed"
-	EventMonitorFailed NotificationEvent = "monitor_failed"
+	EventBalanceLow             NotificationEvent = "balance_low"
+	EventRateChanged            NotificationEvent = "rate_changed"
+	EventAnnouncement           NotificationEvent = "announcement"
+	EventLoginFailed            NotificationEvent = "login_failed"
+	EventCaptchaFailed          NotificationEvent = "captcha_failed"
+	EventMonitorFailed          NotificationEvent = "monitor_failed"
+	EventSubscriptionDailyLow   NotificationEvent = "subscription_daily_remaining_low"
+	EventSubscriptionWeeklyLow  NotificationEvent = "subscription_weekly_remaining_low"
+	EventSubscriptionMonthlyLow NotificationEvent = "subscription_monthly_remaining_low"
+	EventSubscriptionExpiring   NotificationEvent = "subscription_expiring"
 )
 
 // NotificationLog 通知发送记录。

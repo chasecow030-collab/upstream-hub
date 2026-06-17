@@ -455,6 +455,18 @@ func (c *Client) CreateRecharge(ctx context.Context, ch *connector.Channel, sess
 	}, nil
 }
 
+func (c *Client) GetSubscriptionInfo(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) (*connector.SubscriptionInfo, error) {
+	return nil, errors.New("newapi 不支持订阅购买")
+}
+
+func (c *Client) CreateSubscription(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, req connector.SubscriptionRequest) (*connector.SubscriptionLaunch, error) {
+	return nil, errors.New("newapi 不支持订阅购买")
+}
+
+func (c *Client) GetSubscriptionUsage(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) (*connector.SubscriptionUsageInfo, error) {
+	return nil, errors.New("newapi 不支持订阅用量")
+}
+
 func (c *Client) ListAPIKeys(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, query connector.APIKeyQuery) (*connector.APIKeyPage, error) {
 	page, pageSize := normalizeAPIKeyPage(query.Page, query.PageSize)
 	site := strings.TrimRight(ch.SiteURL, "/")
@@ -705,6 +717,82 @@ func newAPIStringFromRaw(raw json.RawMessage) string {
 	return strings.TrimSpace(string(raw))
 }
 
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func uniqueStrings(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
+}
+
+func rawObjectToStringMap(raw json.RawMessage) (map[string]string, error) {
+	fields := map[string]string{}
+	if len(raw) == 0 || string(raw) == "null" {
+		return fields, nil
+	}
+	var rawFields map[string]any
+	if err := json.Unmarshal(raw, &rawFields); err != nil {
+		return nil, err
+	}
+	for k, v := range rawFields {
+		fields[k] = fmt.Sprint(v)
+	}
+	return fields, nil
+}
+
+func stringFieldFromRaw(raw json.RawMessage, field string) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var data map[string]any
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return ""
+	}
+	value, ok := data[field]
+	if !ok || value == nil {
+		return ""
+	}
+	return strings.TrimSpace(fmt.Sprint(value))
+}
+
+func decodeNewAPIPaymentResponse(body []byte, prefix string) (json.RawMessage, string, string, error) {
+	var wrapped struct {
+		Success bool            `json:"success"`
+		Message string          `json:"message"`
+		Data    json.RawMessage `json:"data"`
+		URL     string          `json:"url"`
+	}
+	if err := json.Unmarshal(body, &wrapped); err != nil {
+		return nil, "", "", fmt.Errorf("%s decode: %w", prefix, err)
+	}
+	if !wrapped.Success && !strings.EqualFold(strings.TrimSpace(wrapped.Message), "success") {
+		msg := strings.TrimSpace(wrapped.Message)
+		if msg == "" {
+			msg = newAPIStringFromRaw(wrapped.Data)
+		}
+		if msg == "" || strings.EqualFold(msg, "null") {
+			msg = prefix + " failed"
+		}
+		return nil, "", "", errors.New(msg)
+	}
+	return wrapped.Data, strings.TrimSpace(wrapped.URL), strings.TrimSpace(wrapped.Message), nil
+}
+
 func (c *Client) getJSON(ctx context.Context, url string, session *connector.AuthSession) ([]byte, error) {
 	body, err := c.getRaw(ctx, url, session)
 	if err != nil {
@@ -718,6 +806,29 @@ func (c *Client) getJSON(ctx context.Context, url string, session *connector.Aut
 		return nil, errors.New(wrapped.Message)
 	}
 	return wrapped.Data, nil
+}
+
+func (c *Client) postJSON(ctx context.Context, url string, session *connector.AuthSession, body any) ([]byte, error) {
+	req := c.http.R().
+		SetContext(ctx).
+		SetHeader("Content-Type", "application/json").
+		SetBody(body)
+	if session != nil {
+		if session.Cookie != "" {
+			req.SetHeader("Cookie", session.Cookie)
+		}
+		if session.UserID != "" {
+			req.SetHeader("New-Api-User", session.UserID)
+		}
+	}
+	resp, err := req.Post(url)
+	if err != nil {
+		return nil, err
+	}
+	if resp.IsError() {
+		return nil, connector.HTTPStatusError(resp.StatusCode(), resp.Body())
+	}
+	return resp.Body(), nil
 }
 
 func (c *Client) getRaw(ctx context.Context, url string, session *connector.AuthSession) ([]byte, error) {

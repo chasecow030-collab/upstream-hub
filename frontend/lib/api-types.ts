@@ -31,6 +31,10 @@ export type NotificationEvent =
   | "login_failed"
   | "captcha_failed"
   | "monitor_failed"
+  | "subscription_daily_remaining_low"
+  | "subscription_weekly_remaining_low"
+  | "subscription_monthly_remaining_low"
+  | "subscription_expiring"
 
 export interface Channel {
   id: number
@@ -41,6 +45,7 @@ export interface Channel {
   credential_mode: CredentialMode
   turnstile_enabled: boolean
   ignore_announcements: boolean
+  subscription_enabled: boolean
   captcha_config_id?: number | null
   balance_threshold: number
   monitor_enabled: boolean
@@ -220,6 +225,11 @@ export interface SystemNotificationsConfig {
   batchRateChanges: boolean
   minChangePct: number
   balanceLowCooldownMinutes: number
+  subscriptionDailyRemainingThresholdPct: number
+  subscriptionWeeklyRemainingThresholdPct: number
+  subscriptionMonthlyRemainingThresholdPct: number
+  subscriptionExpiryThresholdHours: number
+  subscriptionAlertCooldownMinutes: number
   sendMaxAttempts: number
 }
 
@@ -250,6 +260,14 @@ export interface ChannelRedeemResult {
 }
 
 export type RechargePaymentMethod = "alipay" | "wxpay"
+export type SubscriptionPaymentMethod =
+  | "balance"
+  | "alipay"
+  | "wxpay"
+  | "stripe"
+  | "creem"
+  | "waffo_pancake"
+  | string
 
 export interface ChannelRechargeMethod {
   type: RechargePaymentMethod
@@ -271,12 +289,68 @@ export interface ChannelRechargeInfo {
 }
 
 export interface ChannelRechargeLaunch {
-  mode: "qrcode" | "redirect" | "form"
+  mode: "qrcode" | "redirect" | "form" | "success"
   qr_code?: string
   pay_url?: string
   form_action?: string
   form_fields?: Record<string, string>
   expires_at?: string
+}
+
+export interface ChannelSubscriptionMethod {
+  type: SubscriptionPaymentMethod
+  name: string
+}
+
+export interface ChannelSubscriptionPlan {
+  id: string
+  name: string
+  description?: string
+  price: number
+  currency?: string
+  validity?: string
+  group_name?: string
+  quota?: number
+  daily_limit_usd?: number | null
+  weekly_limit_usd?: number | null
+  monthly_limit_usd?: number | null
+  features?: string[]
+  payment_methods?: string[]
+}
+
+export interface ChannelSubscriptionInfo {
+  plans: ChannelSubscriptionPlan[]
+  methods: ChannelSubscriptionMethod[]
+}
+
+export type ChannelSubscriptionLaunch = ChannelRechargeLaunch
+
+export interface ChannelSubscriptionUsageWindow {
+  limit_usd: number
+  used_usd: number
+  remaining_usd: number
+  remaining_percent: number
+  used_percent: number
+  window_start?: string | null
+  resets_at?: string | null
+  resets_in_seconds: number
+}
+
+export interface ChannelSubscriptionUsage {
+  id: number
+  group_id: number
+  group_name: string
+  status: string
+  starts_at?: string | null
+  expires_at?: string | null
+  expires_in_days: number
+  daily?: ChannelSubscriptionUsageWindow | null
+  weekly?: ChannelSubscriptionUsageWindow | null
+  monthly?: ChannelSubscriptionUsageWindow | null
+}
+
+export interface ChannelSubscriptionUsageInfo {
+  items: ChannelSubscriptionUsage[]
 }
 
 export type ChannelAPIKeyStatus = "active" | "disabled" | "expired" | "quota_exhausted" | "unknown"

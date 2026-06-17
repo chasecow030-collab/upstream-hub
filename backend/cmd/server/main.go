@@ -92,12 +92,17 @@ func main() {
 	rates := storage.NewRates(db)
 	monLogs := storage.NewMonitorLogs(db)
 
-	channelSvc := channel.NewService(channels, authSessions, captchas, announcements, rates, monLogs, cipher)
+	channelSvc := channel.NewService(channels, authSessions, captchas, rates, monLogs, cipher)
 	dispatcher := notify.NewDispatcher(notifies, cipher, log, notify.Policy{
-		BatchRateChanges:   cfg.Notifications.BatchRateChanges,
-		MinChangePct:       cfg.Notifications.MinChangePct,
-		BalanceLowCooldown: time.Duration(cfg.Notifications.BalanceLowCooldownMinutes) * time.Minute,
-		SendMaxAttempts:    cfg.Notifications.SendMaxAttempts,
+		BatchRateChanges:                         cfg.Notifications.BatchRateChanges,
+		MinChangePct:                             cfg.Notifications.MinChangePct,
+		BalanceLowCooldown:                       time.Duration(cfg.Notifications.BalanceLowCooldownMinutes) * time.Minute,
+		SubscriptionDailyRemainingThresholdPct:   cfg.Notifications.SubscriptionDailyRemainingThresholdPct,
+		SubscriptionWeeklyRemainingThresholdPct:  cfg.Notifications.SubscriptionWeeklyRemainingThresholdPct,
+		SubscriptionMonthlyRemainingThresholdPct: cfg.Notifications.SubscriptionMonthlyRemainingThresholdPct,
+		SubscriptionExpiryThreshold:              time.Duration(cfg.Notifications.SubscriptionExpiryThresholdHours) * time.Hour,
+		SubscriptionAlertCooldown:                time.Duration(cfg.Notifications.SubscriptionAlertCooldownMinutes) * time.Minute,
+		SendMaxAttempts:                          cfg.Notifications.SendMaxAttempts,
 	})
 	monitorSvc := monitor.NewService(channels, announcements, rates, monLogs, channelSvc, dispatcher, log)
 
@@ -139,21 +144,21 @@ func main() {
 	}
 
 	api.Register(router, &api.Deps{
-		DB:         db,
-		Cipher:     cipher,
-		Runtime:    runtimeMgr,
-		Channels:   channels,
-		Sessions:   authSessions,
-		Captchas:   captchas,
-		Notifies:   notifies,
+		DB:            db,
+		Cipher:        cipher,
+		Runtime:       runtimeMgr,
+		Channels:      channels,
+		Sessions:      authSessions,
+		Captchas:      captchas,
+		Notifies:      notifies,
 		Announcements: announcements,
-		Rates:      rates,
-		MonLogs:    monLogs,
-		ChannelSvc: channelSvc,
-		Monitor:    monitorSvc,
-		Dispatcher: dispatcher,
-		Log:        log,
-		Frontend:   frontendFS,
+		Rates:         rates,
+		MonLogs:       monLogs,
+		ChannelSvc:    channelSvc,
+		Monitor:       monitorSvc,
+		Dispatcher:    dispatcher,
+		Log:           log,
+		Frontend:      frontendFS,
 	})
 
 	srv := &http.Server{

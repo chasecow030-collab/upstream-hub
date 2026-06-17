@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Bell,
+  Clock3,
   KeyRound,
   Pencil,
   Plus,
@@ -56,6 +57,10 @@ const eventMeta: Record<NotificationEvent, { icon: LucideIcon; cls: string }> = 
   rate_changed: { icon: ArrowUpRight, cls: "text-brand" },
   announcement: { icon: Bell, cls: "text-brand" },
   monitor_failed: { icon: ShieldX, cls: "text-danger" },
+  subscription_daily_remaining_low: { icon: AlertTriangle, cls: "text-warning" },
+  subscription_weekly_remaining_low: { icon: AlertTriangle, cls: "text-warning" },
+  subscription_monthly_remaining_low: { icon: AlertTriangle, cls: "text-warning" },
+  subscription_expiring: { icon: Clock3, cls: "text-warning" },
 }
 
 const FEED_PREVIEW_SIZE = 10

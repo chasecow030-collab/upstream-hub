@@ -82,6 +82,7 @@ type CreateInput struct {
 	TokenCredential     string // JSON：password 模式时为空
 	TurnstileEnabled    bool
 	IgnoreAnnouncements bool
+	SubscriptionEnabled bool
 	CaptchaConfigID     *uint
 	BalanceThreshold    float64
 	MonitorEnabled      bool
@@ -113,6 +114,7 @@ func (s *Service) Create(in CreateInput) (*storage.Channel, error) {
 		CredentialMode:      mode,
 		TurnstileEnabled:    in.TurnstileEnabled && mode == storage.CredentialModePassword, // token 模式不需要打码
 		IgnoreAnnouncements: in.IgnoreAnnouncements,
+		SubscriptionEnabled: in.SubscriptionEnabled,
 		CaptchaConfigID:     in.CaptchaConfigID,
 		BalanceThreshold:    in.BalanceThreshold,
 		MonitorEnabled:      in.MonitorEnabled,
@@ -137,6 +139,7 @@ type UpdateInput struct {
 	TokenCredential     *string // JSON
 	TurnstileEnabled    *bool
 	IgnoreAnnouncements *bool
+	SubscriptionEnabled *bool
 	CaptchaConfigID     *uint
 	BalanceThreshold    *float64
 	MonitorEnabled      *bool
@@ -209,6 +212,9 @@ func (s *Service) Update(id uint, in UpdateInput) (*storage.Channel, error) {
 	}
 	if in.IgnoreAnnouncements != nil {
 		c.IgnoreAnnouncements = *in.IgnoreAnnouncements
+	}
+	if in.SubscriptionEnabled != nil {
+		c.SubscriptionEnabled = *in.SubscriptionEnabled
 	}
 	if in.CaptchaConfigID != nil {
 		if finalMode == storage.CredentialModePassword {
@@ -675,6 +681,62 @@ func (s *Service) CreateRecharge(ctx context.Context, channelID uint, req connec
 	}
 	_ = s.Channels.SetLastError(c.ID, "")
 	return launch, nil
+}
+
+func (s *Service) GetSubscriptionInfo(ctx context.Context, channelID uint) (*connector.SubscriptionInfo, error) {
+	c, resolved, conn, session, err := s.prepareConnectorCall(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Type != storage.ChannelTypeSub2API {
+		return nil, errors.New("仅 Sub2API 支持订阅购买")
+	}
+	info, err := conn.GetSubscriptionInfo(ctx, resolved, session)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+	return info, nil
+}
+
+func (s *Service) CreateSubscription(ctx context.Context, channelID uint, req connector.SubscriptionRequest) (*connector.SubscriptionLaunch, error) {
+	req.PlanID = strings.TrimSpace(req.PlanID)
+	req.PaymentMethod = strings.TrimSpace(req.PaymentMethod)
+	if req.PlanID == "" {
+		return nil, errors.New("请选择订阅套餐")
+	}
+	if req.PaymentMethod == "" {
+		return nil, errors.New("请选择支付方式")
+	}
+	c, resolved, conn, session, err := s.prepareConnectorCall(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Type != storage.ChannelTypeSub2API {
+		return nil, errors.New("仅 Sub2API 支持订阅购买")
+	}
+	launch, err := conn.CreateSubscription(ctx, resolved, session, req)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+	return launch, nil
+}
+
+func (s *Service) GetSubscriptionUsage(ctx context.Context, channelID uint) (*connector.SubscriptionUsageInfo, error) {
+	c, resolved, conn, session, err := s.prepareConnectorCall(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Type != storage.ChannelTypeSub2API {
+		return nil, errors.New("仅 Sub2API 支持订阅用量")
+	}
+	info, err := conn.GetSubscriptionUsage(ctx, resolved, session)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+	return info, nil
 }
 
 func (s *Service) ListAPIKeys(ctx context.Context, channelID uint, query connector.APIKeyQuery) (*connector.APIKeyPage, error) {

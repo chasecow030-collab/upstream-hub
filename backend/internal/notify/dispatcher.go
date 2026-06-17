@@ -169,19 +169,26 @@ func subsetForSubscriptions(upstreamID uint, changes []RateChange, subs []Subscr
 	return out
 }
 
-// suppress 判断是否要按 cooldown 跳过本次发送。仅对 balance_low 生效。
+// suppress 判断是否要按 cooldown 跳过本次发送。
 func (d *Dispatcher) suppress(msg Message) bool {
 	policy := d.Policy()
-	if msg.Event != storage.EventBalanceLow {
-		return false
-	}
 	if msg.ChannelID == 0 {
 		return false
 	}
-	if policy.BalanceLowCooldown <= 0 {
+
+	cooldown := time.Duration(0)
+	switch msg.Event {
+	case storage.EventBalanceLow:
+		cooldown = policy.BalanceLowCooldown
+	case storage.EventSubscriptionDailyLow, storage.EventSubscriptionWeeklyLow, storage.EventSubscriptionMonthlyLow, storage.EventSubscriptionExpiring:
+		cooldown = policy.SubscriptionAlertCooldown
+	default:
 		return false
 	}
-	ok, err := d.cooldown.TryClaimCooldown(msg.ChannelID, msg.Event, policy.BalanceLowCooldown)
+	if cooldown <= 0 {
+		return false
+	}
+	ok, err := d.cooldown.TryClaimCooldown(msg.ChannelID, msg.Event, cooldown)
 	if err != nil {
 		if d.log != nil {
 			d.log.Warn("cooldown lookup failed, sending anyway",
@@ -190,10 +197,10 @@ func (d *Dispatcher) suppress(msg Message) bool {
 		return false
 	}
 	if !ok && d.log != nil {
-			d.log.Debug("notification suppressed by cooldown",
+		d.log.Debug("notification suppressed by cooldown",
 			"event", msg.Event,
 			"channel_id", msg.ChannelID,
-			"cooldown", policy.BalanceLowCooldown,
+			"cooldown", cooldown,
 		)
 	}
 	return !ok

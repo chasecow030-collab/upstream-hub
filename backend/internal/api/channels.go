@@ -33,6 +33,9 @@ func registerChannels(g *gin.RouterGroup, d *Deps) {
 	gp.POST("/:id/redeem", func(c *gin.Context) { redeemChannel(c, d) })
 	gp.GET("/:id/recharge-info", func(c *gin.Context) { channelRechargeInfo(c, d) })
 	gp.POST("/:id/recharge", func(c *gin.Context) { createChannelRecharge(c, d) })
+	gp.GET("/:id/subscription-info", func(c *gin.Context) { channelSubscriptionInfo(c, d) })
+	gp.POST("/:id/subscription", func(c *gin.Context) { createChannelSubscription(c, d) })
+	gp.GET("/:id/subscription-usage", func(c *gin.Context) { channelSubscriptionUsage(c, d) })
 	gp.GET("/:id/api-keys/groups", func(c *gin.Context) { listChannelAPIKeyGroups(c, d) })
 	gp.GET("/:id/api-keys", func(c *gin.Context) { listChannelAPIKeys(c, d) })
 	gp.POST("/:id/api-keys", func(c *gin.Context) { createChannelAPIKey(c, d) })
@@ -54,6 +57,7 @@ type channelInput struct {
 	TokenCredential     string                 `json:"token_credential"` // JSON：token 模式时填写
 	TurnstileEnabled    bool                   `json:"turnstile_enabled"`
 	IgnoreAnnouncements bool                   `json:"ignore_announcements"`
+	SubscriptionEnabled bool                   `json:"subscription_enabled"`
 	CaptchaConfigID     *uint                  `json:"captcha_config_id"`
 	BalanceThreshold    float64                `json:"balance_threshold"`
 	MonitorEnabled      bool                   `json:"monitor_enabled"`
@@ -68,6 +72,7 @@ type channelUpdateInput struct {
 	TokenCredential     *string                 `json:"token_credential"`
 	TurnstileEnabled    *bool                   `json:"turnstile_enabled"`
 	IgnoreAnnouncements *bool                   `json:"ignore_announcements"`
+	SubscriptionEnabled *bool                   `json:"subscription_enabled"`
 	CaptchaConfigID     *uint                   `json:"captcha_config_id"`
 	BalanceThreshold    *float64                `json:"balance_threshold"`
 	MonitorEnabled      *bool                   `json:"monitor_enabled"`
@@ -81,6 +86,12 @@ type channelRechargeInput struct {
 	Amount        float64 `json:"amount"`
 	PaymentMethod string  `json:"payment_method"`
 	IsMobile      bool    `json:"is_mobile"`
+}
+
+type channelSubscriptionInput struct {
+	PlanID        string `json:"plan_id"`
+	PaymentMethod string `json:"payment_method"`
+	IsMobile      bool   `json:"is_mobile"`
 }
 
 type channelAPIKeyCreateInput = connector.APIKeyCreateRequest
@@ -111,6 +122,7 @@ func createChannel(c *gin.Context, d *Deps) {
 		TokenCredential:     in.TokenCredential,
 		TurnstileEnabled:    in.TurnstileEnabled,
 		IgnoreAnnouncements: in.IgnoreAnnouncements,
+		SubscriptionEnabled: in.Type == storage.ChannelTypeSub2API && in.SubscriptionEnabled,
 		CaptchaConfigID:     in.CaptchaConfigID,
 		BalanceThreshold:    in.BalanceThreshold,
 		MonitorEnabled:      in.MonitorEnabled,
@@ -147,6 +159,16 @@ func updateChannel(c *gin.Context, d *Deps) {
 		fail(c, http.StatusBadRequest, err)
 		return
 	}
+	subscriptionEnabled := in.SubscriptionEnabled
+	if subscriptionEnabled != nil {
+		current, err := d.Channels.FindByID(id)
+		if err != nil {
+			fail(c, http.StatusNotFound, err)
+			return
+		}
+		enabled := current.Type == storage.ChannelTypeSub2API && *subscriptionEnabled
+		subscriptionEnabled = &enabled
+	}
 	updated, err := d.ChannelSvc.Update(id, channel.UpdateInput{
 		Name:                in.Name,
 		SiteURL:             in.SiteURL,
@@ -156,6 +178,7 @@ func updateChannel(c *gin.Context, d *Deps) {
 		TokenCredential:     in.TokenCredential,
 		TurnstileEnabled:    in.TurnstileEnabled,
 		IgnoreAnnouncements: in.IgnoreAnnouncements,
+		SubscriptionEnabled: subscriptionEnabled,
 		CaptchaConfigID:     in.CaptchaConfigID,
 		BalanceThreshold:    in.BalanceThreshold,
 		MonitorEnabled:      in.MonitorEnabled,
@@ -325,6 +348,65 @@ func createChannelRecharge(c *gin.Context, d *Deps) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": res})
+}
+
+func channelSubscriptionInfo(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	info, err := d.ChannelSvc.GetSubscriptionInfo(c.Request.Context(), id)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": info})
+}
+
+func createChannelSubscription(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	var in channelSubscriptionInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(in.PlanID) == "" {
+		fail(c, http.StatusBadRequest, fmt.Errorf("请选择订阅套餐"))
+		return
+	}
+	if strings.TrimSpace(in.PaymentMethod) == "" {
+		fail(c, http.StatusBadRequest, fmt.Errorf("请选择支付方式"))
+		return
+	}
+	res, err := d.ChannelSvc.CreateSubscription(c.Request.Context(), id, connector.SubscriptionRequest{
+		PlanID:        in.PlanID,
+		PaymentMethod: in.PaymentMethod,
+		IsMobile:      in.IsMobile,
+	})
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": res})
+}
+
+func channelSubscriptionUsage(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	info, err := d.ChannelSvc.GetSubscriptionUsage(c.Request.Context(), id)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": info})
 }
 
 func listChannelAPIKeys(c *gin.Context, d *Deps) {
