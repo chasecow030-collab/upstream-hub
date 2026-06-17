@@ -7,7 +7,9 @@ import type {
   BalanceTrendPoint,
   CaptchaConfig,
   Channel,
+  CostTrendPoint,
   DashboardSummary,
+  SystemConfigResponse,
   NotificationChannel,
   NotificationLog,
   RateChangeLog,
@@ -126,6 +128,10 @@ export function useBalanceTrend(days = 7) {
   return useApi<BalanceTrendPoint[]>(`/dashboard/balance-trend?days=${days}`)
 }
 
+export function useCostTrend(days = 7) {
+  return useApi<CostTrendPoint[]>(`/dashboard/cost-trend?days=${days}`)
+}
+
 export function useChannels() {
   return useApi<Channel[]>("/channels")
 }
@@ -151,4 +157,8 @@ export function useNotificationLogs(limit = 20) {
 
 export function useCaptchaConfigs() {
   return useApi<CaptchaConfig[]>("/captcha-configs")
+}
+
+export function useSystemConfig() {
+  return useApi<SystemConfigResponse>("/settings/config")
 }

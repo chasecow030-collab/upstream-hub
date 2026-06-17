@@ -24,7 +24,7 @@ type Policy struct {
 // CooldownStore Dispatcher 用来判断某个 (channelID, event) 是否还在冷却窗口。
 //
 // 抽象成 interface 是为了让 dispatcher 不依赖具体存储；
-// 生产实现是 *storage.Notifications.TryClaimCooldown（PostgreSQL UPSERT）；
+// 生产实现是 *storage.Notifications.TryClaimCooldown；
 // 测试时可以注入一个内存 stub。
 type CooldownStore interface {
 	TryClaimCooldown(channelID uint, event storage.NotificationEvent, cooldown time.Duration) (bool, error)

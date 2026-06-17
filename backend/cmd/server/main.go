@@ -21,6 +21,7 @@ import (
 	"github.com/worryzyy/upstream-hub/internal/logger"
 	"github.com/worryzyy/upstream-hub/internal/monitor"
 	"github.com/worryzyy/upstream-hub/internal/notify"
+	"github.com/worryzyy/upstream-hub/internal/runtimeconfig"
 	"github.com/worryzyy/upstream-hub/internal/scheduler"
 	"github.com/worryzyy/upstream-hub/internal/storage"
 	"github.com/worryzyy/upstream-hub/web"
@@ -34,11 +35,12 @@ func main() {
 	configPath := flag.String("config", "", "path to config.yaml (optional; env vars also supported)")
 	flag.Parse()
 
-	cfg, err := config.Load(*configPath)
+	cfg, usedConfigPath, err := config.LoadWithPath(*configPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "load config failed: %v\n", err)
 		os.Exit(1)
 	}
+	resolvedConfigPath := config.ResolvePath(*configPath, usedConfigPath)
 
 	log := logger.New(cfg.Log.Level, cfg.Log.Format)
 	log.Info("starting upstream-hub", "port", cfg.Server.Port, "mode", cfg.Server.Mode)
@@ -89,7 +91,7 @@ func main() {
 	rates := storage.NewRates(db)
 	monLogs := storage.NewMonitorLogs(db)
 
-	channelSvc := channel.NewService(channels, authSessions, captchas, monLogs, cipher)
+	channelSvc := channel.NewService(channels, authSessions, captchas, rates, monLogs, cipher)
 	dispatcher := notify.NewDispatcher(notifies, cipher, log, notify.Policy{
 		BatchRateChanges:   cfg.Notifications.BatchRateChanges,
 		MinChangePct:       cfg.Notifications.MinChangePct,
@@ -98,12 +100,25 @@ func main() {
 	})
 	monitorSvc := monitor.NewService(channels, rates, monLogs, channelSvc, dispatcher, log)
 
-	sch := scheduler.New(cfg.Scheduler, monitorSvc, monLogs, rates, notifies, log)
+	schedulerFactory := func(scfg config.SchedulerConfig) *scheduler.Scheduler {
+		return scheduler.New(scfg, monitorSvc, monLogs, rates, notifies, log)
+	}
+	sch := schedulerFactory(cfg.Scheduler)
 	if err := sch.Start(); err != nil {
 		log.Error("start scheduler failed", "err", err)
 		os.Exit(1)
 	}
 	defer sch.Stop()
+
+	runtimeMgr := runtimeconfig.New(
+		resolvedConfigPath,
+		cfg.Security.AppSecret,
+		log,
+		dispatcher,
+		authSvc,
+		sch,
+		schedulerFactory,
+	)
 
 	gin.SetMode(cfg.Server.Mode)
 	router := gin.New()
@@ -125,7 +140,7 @@ func main() {
 	api.Register(router, &api.Deps{
 		DB:         db,
 		Cipher:     cipher,
-		Auth:       authSvc,
+		Runtime:    runtimeMgr,
 		Channels:   channels,
 		Sessions:   authSessions,
 		Captchas:   captchas,

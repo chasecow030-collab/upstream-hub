@@ -4,29 +4,46 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
-	"gorm.io/driver/postgres"
+	sqliteDriver "github.com/glebarez/sqlite"
+	mysqlDriver "gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
+type DBDriver string
+
+const (
+	DBDriverSQLite DBDriver = "sqlite"
+	DBDriverMySQL  DBDriver = "mysql"
+)
+
 type DBConfig struct {
+	Driver       DBDriver
+	Path         string
 	Host         string
 	Port         int
 	User         string
 	Password     string
 	Name         string
-	SSLMode      string
-	Timezone     string
 	MaxOpenConns int
 	MaxIdleConns int
 }
 
-func (c DBConfig) DSN() string {
+func (c DBConfig) SQLitePath() string {
+	if strings.TrimSpace(c.Path) != "" {
+		return c.Path
+	}
+	return "./data/upstream-hub.db"
+}
+
+func (c DBConfig) MySQLDSN() string {
 	return fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s TimeZone=%s",
-		c.Host, c.Port, c.User, c.Password, c.Name, c.SSLMode, c.Timezone,
+		"%s:%s@tcp(%s:%d)/%s?charset=utf8mb4&parseTime=True&loc=Local",
+		c.User, c.Password, c.Host, c.Port, c.Name,
 	)
 }
 
@@ -48,22 +65,55 @@ func newGormLogger() logger.Interface {
 }
 
 func Open(cfg DBConfig) (*gorm.DB, error) {
-	db, err := gorm.Open(postgres.Open(cfg.DSN()), &gorm.Config{
+	driver := DBDriver(strings.ToLower(string(cfg.Driver)))
+	if driver == "" {
+		driver = DBDriverSQLite
+	}
+
+	var dialector gorm.Dialector
+	switch driver {
+	case DBDriverSQLite:
+		path := cfg.SQLitePath()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return nil, fmt.Errorf("create sqlite dir: %w", err)
+		}
+		dialector = sqliteDriver.Open(path)
+	case DBDriverMySQL:
+		dialector = mysqlDriver.Open(cfg.MySQLDSN())
+	default:
+		return nil, fmt.Errorf("unsupported database driver: %s", cfg.Driver)
+	}
+
+	db, err := gorm.Open(dialector, &gorm.Config{
 		Logger: newGormLogger(),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("open postgres: %w", err)
+		return nil, fmt.Errorf("open database: %w", err)
 	}
 	sqlDB, err := db.DB()
 	if err != nil {
 		return nil, fmt.Errorf("get sql.DB: %w", err)
 	}
-	sqlDB.SetMaxOpenConns(cfg.MaxOpenConns)
-	sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
+
+	switch driver {
+	case DBDriverSQLite:
+		if err := db.Exec("PRAGMA journal_mode=WAL").Error; err != nil {
+			return nil, fmt.Errorf("set sqlite journal mode: %w", err)
+		}
+		if err := db.Exec("PRAGMA busy_timeout=5000").Error; err != nil {
+			return nil, fmt.Errorf("set sqlite busy timeout: %w", err)
+		}
+		sqlDB.SetMaxOpenConns(1)
+		sqlDB.SetMaxIdleConns(1)
+	default:
+		sqlDB.SetMaxOpenConns(cfg.MaxOpenConns)
+		sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
+	}
+
 	return db, nil
 }
 
-// AutoMigrate 启动时自动同步表结构。生产环境也提供 migrations/*.sql 作为对照。
+// AutoMigrate 启动时自动同步表结构。
 func AutoMigrate(db *gorm.DB) error {
 	return db.AutoMigrate(
 		&Channel{},
@@ -72,6 +122,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&RateSnapshot{},
 		&RateChangeLog{},
 		&BalanceSnapshot{},
+		&CostSnapshot{},
 		&NotificationChannel{},
 		&NotificationLog{},
 		&NotificationCooldown{},

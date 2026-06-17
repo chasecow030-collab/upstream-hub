@@ -4,7 +4,11 @@
 *.dll
 *.so
 *.dylib
+
 /backend/bin/
+/backend/tmp/
+/backend/data/
+/backend/config.yaml
 /backend/upstream-hub
 /backend/upstream-hub.exe
 

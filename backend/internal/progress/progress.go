@@ -17,6 +17,7 @@ const (
 	StageLogin   Stage = "login"
 	StageSession Stage = "session"
 	StageBalance Stage = "balance"
+	StageCost    Stage = "cost"
 	StageRates   Stage = "rates"
 	StageDone    Stage = "done"
 	StageError   Stage = "error"
@@ -24,11 +25,15 @@ const (
 
 // Event 一条进度事件。OK 三态：nil = 进行中，true = 成功，false = 失败。
 type Event struct {
-	Stage   Stage     `json:"stage"`
-	Message string    `json:"message"`
-	OK      *bool     `json:"ok,omitempty"`
-	Data    any       `json:"data,omitempty"`
-	Time    time.Time `json:"time"`
+	Stage       Stage     `json:"stage"`
+	Message     string    `json:"message"`
+	OK          *bool     `json:"ok,omitempty"`
+	Data        any       `json:"data,omitempty"`
+	Time        time.Time `json:"time"`
+	ChannelID   uint      `json:"channel_id,omitempty"`
+	ChannelName string    `json:"channel_name,omitempty"`
+	Index       int       `json:"index,omitempty"`
+	Total       int       `json:"total,omitempty"`
 }
 
 // Observer 消费进度事件。

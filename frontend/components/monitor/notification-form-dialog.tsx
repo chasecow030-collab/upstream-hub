@@ -58,6 +58,9 @@ interface ConfigState {
   // wecom / dingtalk / feishu
   webhook_url: string
   secret: string
+  // Server酱³
+  serverchan3_uid: string
+  serverchan3_sendkey: string
 }
 
 interface SubRow {
@@ -90,6 +93,8 @@ function emptyConfig(): ConfigState {
     use_tls: false,
     webhook_url: "",
     secret: "",
+    serverchan3_uid: "",
+    serverchan3_sendkey: "",
   }
 }
 
@@ -162,6 +167,11 @@ function buildConfigByType(type: NotificationChannelType, cfg: ConfigState): str
       if (cfg.secret) body.secret = cfg.secret
       return JSON.stringify(body)
     }
+    case "serverchan3":
+      return JSON.stringify({
+        uid: cfg.serverchan3_uid,
+        sendkey: cfg.serverchan3_sendkey,
+      })
   }
 }
 
@@ -231,6 +241,8 @@ export function NotificationFormDialog({
             return !!form.cfg.url
           case "email":
             return !!(form.cfg.host || form.cfg.from || form.cfg.to)
+          case "serverchan3":
+            return !!(form.cfg.serverchan3_uid || form.cfg.serverchan3_sendkey)
           default:
             return !!form.cfg.webhook_url
         }
@@ -319,6 +331,7 @@ export function NotificationFormDialog({
                 <SelectItem value="wecom">企业微信</SelectItem>
                 <SelectItem value="dingtalk">钉钉</SelectItem>
                 <SelectItem value="feishu">飞书</SelectItem>
+                <SelectItem value="serverchan3">Server酱³</SelectItem>
               </SelectContent>
             </Select>
             {isEdit ? (
@@ -586,6 +599,37 @@ function ConfigFields({ type, cfg, updateCfg, disabled, isEdit }: ConfigFieldsPr
             id="em-tls"
             checked={cfg.use_tls}
             onCheckedChange={(v) => updateCfg({ use_tls: v })}
+            disabled={disabled}
+          />
+        </div>
+        {hint}
+      </div>
+    )
+  }
+
+  if (type === "serverchan3") {
+    return (
+      <div className="space-y-2 rounded-lg border border-border p-3">
+        <p className="text-xs font-medium text-muted-foreground">Server酱³</p>
+        <div className="space-y-1.5">
+          <Label htmlFor="sc3-uid">UID</Label>
+          <Input
+            id="sc3-uid"
+            placeholder="例如：SC3xxxx"
+            value={cfg.serverchan3_uid}
+            onChange={(e) => updateCfg({ serverchan3_uid: e.target.value })}
+            required={!isEdit}
+            disabled={disabled}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="sc3-sendkey">SendKey</Label>
+          <Input
+            id="sc3-sendkey"
+            type="password"
+            value={cfg.serverchan3_sendkey}
+            onChange={(e) => updateCfg({ serverchan3_sendkey: e.target.value })}
+            required={!isEdit}
             disabled={disabled}
           />
         </div>

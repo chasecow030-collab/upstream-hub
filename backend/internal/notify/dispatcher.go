@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/worryzyy/upstream-hub/internal/crypto"
@@ -16,12 +17,13 @@ type Dispatcher struct {
 	repo     *storage.Notifications
 	cipher   *crypto.Cipher
 	log      *slog.Logger
+	mu       sync.RWMutex
 	policy   Policy
 	cooldown CooldownStore
 }
 
 // NewDispatcher 用 *storage.Notifications 作为 CooldownStore 的具体实现，
-// 跨重启的冷却记录持久化在 PostgreSQL 的 notification_cooldowns 表里。
+// 跨重启的冷却记录持久化在 notification_cooldowns 表里。
 //
 // 如果上层需要注入 stub（比如单测），可以用 NewDispatcherWithCooldown。
 func NewDispatcher(repo *storage.Notifications, cipher *crypto.Cipher, log *slog.Logger, policy Policy) *Dispatcher {
@@ -43,7 +45,18 @@ func NewDispatcherWithCooldown(repo *storage.Notifications, cipher *crypto.Ciphe
 
 // Policy 返回当前策略，便于调用方做条件分支（如是否走批量路径）。
 func (d *Dispatcher) Policy() Policy {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
 	return d.policy
+}
+
+func (d *Dispatcher) UpdatePolicy(policy Policy) {
+	if policy.SendMaxAttempts <= 0 {
+		policy.SendMaxAttempts = 1
+	}
+	d.mu.Lock()
+	d.policy = policy
+	d.mu.Unlock()
 }
 
 // Send 把消息发送到一个具体的渠道（用于"测试发送"按钮）。
@@ -67,7 +80,7 @@ func (d *Dispatcher) Send(ctx context.Context, ch *storage.NotificationChannel, 
 // 订阅过滤：渠道配置 Subscriptions 非空时，必须有任意一条订阅命中 msg 才发送；
 // 空订阅列表（""/null/[]）视为"订阅一切"，向后兼容已有通知渠道。
 //
-// 去抖：balance_low 同渠道在 BalanceLowCooldown 内不重复推送，状态在 PostgreSQL 里持久化。
+// 去抖：balance_low 同渠道在 BalanceLowCooldown 内不重复推送，状态在数据库里持久化。
 // 失败：按 SendMaxAttempts 进行指数退避重试。
 func (d *Dispatcher) Dispatch(ctx context.Context, msg Message) error {
 	if d.suppress(msg) {
@@ -82,14 +95,16 @@ func (d *Dispatcher) Dispatch(ctx context.Context, msg Message) error {
 //   - 然后对每个通知渠道：先用它自己的 Subscriptions 切片出它关心的 changes，
 //     再按 BatchRateChanges 决定合并发送 1 条还是逐条发送
 //
-// 关键：合并消息只包含订阅匹配的子集，避免"全合并后 ModelName='' 被 groups 模式订阅过滤掉"的边界。
+// 关键：合并消息只包含订阅匹配的子集，避免"全合并后 ModelName=” 被 groups 模式订阅过滤掉"的边界。
 func (d *Dispatcher) DispatchRateBatch(ctx context.Context, channel *storage.Channel, changes []RateChange) error {
 	if channel == nil || len(changes) == 0 {
 		return nil
 	}
+	policy := d.Policy()
+
 	filtered := make([]RateChange, 0, len(changes))
 	for _, c := range changes {
-		if c.ChangePctAbove(d.policy.MinChangePct) {
+		if c.ChangePctAbove(policy.MinChangePct) {
 			filtered = append(filtered, c)
 		}
 	}
@@ -116,7 +131,7 @@ func (d *Dispatcher) DispatchRateBatch(ctx context.Context, channel *storage.Cha
 			continue
 		}
 
-		if d.policy.BatchRateChanges {
+		if policy.BatchRateChanges {
 			merged := BuildBatchMessage(channel, matching)
 			if err := d.sendOne(ctx, &nch, merged); err != nil {
 				errs = append(errs, err)
@@ -156,16 +171,17 @@ func subsetForSubscriptions(upstreamID uint, changes []RateChange, subs []Subscr
 
 // suppress 判断是否要按 cooldown 跳过本次发送。仅对 balance_low 生效。
 func (d *Dispatcher) suppress(msg Message) bool {
+	policy := d.Policy()
 	if msg.Event != storage.EventBalanceLow {
 		return false
 	}
 	if msg.ChannelID == 0 {
 		return false
 	}
-	if d.policy.BalanceLowCooldown <= 0 {
+	if policy.BalanceLowCooldown <= 0 {
 		return false
 	}
-	ok, err := d.cooldown.TryClaimCooldown(msg.ChannelID, msg.Event, d.policy.BalanceLowCooldown)
+	ok, err := d.cooldown.TryClaimCooldown(msg.ChannelID, msg.Event, policy.BalanceLowCooldown)
 	if err != nil {
 		if d.log != nil {
 			d.log.Warn("cooldown lookup failed, sending anyway",
@@ -174,10 +190,10 @@ func (d *Dispatcher) suppress(msg Message) bool {
 		return false
 	}
 	if !ok && d.log != nil {
-		d.log.Debug("notification suppressed by cooldown",
+			d.log.Debug("notification suppressed by cooldown",
 			"event", msg.Event,
 			"channel_id", msg.ChannelID,
-			"cooldown", d.policy.BalanceLowCooldown,
+			"cooldown", policy.BalanceLowCooldown,
 		)
 	}
 	return !ok
@@ -242,7 +258,7 @@ func (d *Dispatcher) sendOne(ctx context.Context, ch *storage.NotificationChanne
 // 注意：所有错误都会重试，包括 "Telegram 401 unauthorized" 这类永久错误。
 // 单用户场景下，简单胜过复杂；如果反复重试相同 401，反正最多 SendMaxAttempts 次就停了。
 func (d *Dispatcher) sendWithRetry(ctx context.Context, channelName string, n Notifier, msg Message) error {
-	maxAttempts := d.policy.SendMaxAttempts
+	maxAttempts := d.Policy().SendMaxAttempts
 	if maxAttempts <= 0 {
 		maxAttempts = 1
 	}

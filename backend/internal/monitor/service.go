@@ -113,6 +113,25 @@ func (s *Service) RefreshBalance(ctx context.Context, c *storage.Channel) error 
 	progress.OK(ctx, progress.StageBalance, fmt.Sprintf("当前余额 %.4f", res.Balance),
 		map[string]any{"balance": res.Balance})
 
+	progress.Start(ctx, progress.StageCost, "拉取消费…")
+	costRes, err := conn.GetCosts(ctx, resolved, session)
+	if err != nil {
+		progress.Fail(ctx, progress.StageCost, err.Error())
+		s.notifyError(ctx, c, storage.EventMonitorFailed, "消费采集失败", err)
+		return err
+	}
+	if err := s.channels.UpdateCosts(c.ID, costRes.TodayCost, costRes.TotalCost); err != nil {
+		progress.Fail(ctx, progress.StageCost, err.Error())
+		return err
+	}
+	_ = s.rates.AppendCost(&storage.CostSnapshot{
+		ChannelID: c.ID,
+		TodayCost: costRes.TodayCost,
+		SampledAt: sampledAt,
+	})
+	progress.OK(ctx, progress.StageCost, fmt.Sprintf("今日 %0.4f / 累计 %0.4f", costRes.TodayCost, costRes.TotalCost),
+		map[string]any{"today_cost": costRes.TodayCost, "total_cost": costRes.TotalCost})
+
 	if c.BalanceThreshold > 0 && res.Balance < c.BalanceThreshold {
 		body := fmt.Sprintf("当前余额: %.4f，阈值: %.4f", res.Balance, c.BalanceThreshold)
 		_ = s.dispatcher.Dispatch(ctx, notify.Message{

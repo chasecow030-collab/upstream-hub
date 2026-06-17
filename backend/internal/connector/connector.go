@@ -54,12 +54,162 @@ type BalanceResult struct {
 	SampledAt time.Time
 }
 
+// CostResult 一次消费采集结果。单位统一为展示货币（通常是 USD）。
+type CostResult struct {
+	TodayCost float64
+	TotalCost float64
+}
+
 // RateResult 一条倍率记录。ModelName 在两个上游分别是"分组名"，Description 是该分组的描述（来自上游接口）。
 type RateResult struct {
 	ModelName       string
 	Description     string
 	Ratio           float64
 	CompletionRatio float64
+}
+
+// RedeemResult 一次兑换的统一结果。
+type RedeemResult struct {
+	Message        string   `json:"message"`
+	Type           string   `json:"type"`
+	Value          float64  `json:"value"`
+	NewBalance     *float64 `json:"new_balance,omitempty"`
+	NewConcurrency *int     `json:"new_concurrency,omitempty"`
+	GroupName      *string  `json:"group_name,omitempty"`
+	ValidityDays   *int     `json:"validity_days,omitempty"`
+}
+
+type RechargeMethod struct {
+	Type      string  `json:"type"`
+	Name      string  `json:"name"`
+	MinAmount float64 `json:"min_amount"`
+	MaxAmount float64 `json:"max_amount"`
+}
+
+type RechargeInfo struct {
+	AmountLabel       string           `json:"amount_label"`
+	AmountStep        float64          `json:"amount_step"`
+	MinAmount         float64          `json:"min_amount"`
+	MaxAmount         float64          `json:"max_amount"`
+	PresetAmounts     []float64        `json:"preset_amounts"`
+	HelpText          string           `json:"help_text,omitempty"`
+	HelpImageURL      string           `json:"help_image_url,omitempty"`
+	AlipayForceQRCode bool             `json:"alipay_force_qrcode"`
+	Methods           []RechargeMethod `json:"methods"`
+}
+
+type RechargeRequest struct {
+	Amount        float64 `json:"amount"`
+	PaymentMethod string  `json:"payment_method"`
+	IsMobile      bool    `json:"is_mobile"`
+}
+
+type RechargeLaunch struct {
+	Mode       string            `json:"mode"`
+	QRCode     string            `json:"qr_code,omitempty"`
+	PayURL     string            `json:"pay_url,omitempty"`
+	FormAction string            `json:"form_action,omitempty"`
+	FormFields map[string]string `json:"form_fields,omitempty"`
+	ExpiresAt  *time.Time        `json:"expires_at,omitempty"`
+}
+
+type APIKeyQuery struct {
+	Page     int    `json:"page"`
+	PageSize int    `json:"page_size"`
+	Search   string `json:"search"`
+	Status   string `json:"status"`
+	GroupID  string `json:"group_id"`
+}
+
+type APIKeyPage struct {
+	Items    []APIKey `json:"items"`
+	Total    int64    `json:"total"`
+	Page     int      `json:"page"`
+	PageSize int      `json:"page_size"`
+	Pages    int      `json:"pages"`
+}
+
+type APIKeyGroup struct {
+	ID          *int64  `json:"id,omitempty"`
+	Name        string  `json:"name"`
+	Description string  `json:"description,omitempty"`
+	Ratio       float64 `json:"ratio"`
+}
+
+type APIKey struct {
+	ID                 int64      `json:"id"`
+	Key                string     `json:"key"`
+	Name               string     `json:"name"`
+	Status             string     `json:"status"`
+	Group              string     `json:"group,omitempty"`
+	GroupName          string     `json:"group_name,omitempty"`
+	GroupDescription   string     `json:"group_description,omitempty"`
+	GroupRatio         float64    `json:"group_ratio"`
+	GroupID            *int64     `json:"group_id,omitempty"`
+	Quota              float64    `json:"quota"`
+	QuotaUsed          float64    `json:"quota_used"`
+	UnlimitedQuota     bool       `json:"unlimited_quota"`
+	ExpiredTime        int64      `json:"expired_time"`
+	ExpiresAt          *time.Time `json:"expires_at,omitempty"`
+	CreatedAt          *time.Time `json:"created_at,omitempty"`
+	UpdatedAt          *time.Time `json:"updated_at,omitempty"`
+	LastUsedAt         *time.Time `json:"last_used_at,omitempty"`
+	AllowIPs           string     `json:"allow_ips,omitempty"`
+	IPWhitelist        []string   `json:"ip_whitelist,omitempty"`
+	IPBlacklist        []string   `json:"ip_blacklist,omitempty"`
+	ModelLimitsEnabled bool       `json:"model_limits_enabled"`
+	ModelLimits        string     `json:"model_limits,omitempty"`
+	CrossGroupRetry    bool       `json:"cross_group_retry"`
+	RateLimit5h        float64    `json:"rate_limit_5h"`
+	RateLimit1d        float64    `json:"rate_limit_1d"`
+	RateLimit7d        float64    `json:"rate_limit_7d"`
+	Usage5h            float64    `json:"usage_5h"`
+	Usage1d            float64    `json:"usage_1d"`
+	Usage7d            float64    `json:"usage_7d"`
+}
+
+type APIKeyCreateRequest struct {
+	Name               string   `json:"name"`
+	CustomKey          string   `json:"custom_key,omitempty"`
+	Group              string   `json:"group,omitempty"`
+	GroupID            *int64   `json:"group_id,omitempty"`
+	RemainQuota        *int     `json:"remain_quota,omitempty"`
+	Quota              *float64 `json:"quota,omitempty"`
+	UnlimitedQuota     *bool    `json:"unlimited_quota,omitempty"`
+	ExpiredTime        *int64   `json:"expired_time,omitempty"`
+	ExpiresInDays      *int     `json:"expires_in_days,omitempty"`
+	ModelLimitsEnabled *bool    `json:"model_limits_enabled,omitempty"`
+	ModelLimits        string   `json:"model_limits,omitempty"`
+	AllowIPs           string   `json:"allow_ips,omitempty"`
+	IPWhitelist        []string `json:"ip_whitelist,omitempty"`
+	IPBlacklist        []string `json:"ip_blacklist,omitempty"`
+	CrossGroupRetry    *bool    `json:"cross_group_retry,omitempty"`
+	RateLimit5h        *float64 `json:"rate_limit_5h,omitempty"`
+	RateLimit1d        *float64 `json:"rate_limit_1d,omitempty"`
+	RateLimit7d        *float64 `json:"rate_limit_7d,omitempty"`
+}
+
+type APIKeyUpdateRequest struct {
+	Name                *string  `json:"name,omitempty"`
+	Group               *string  `json:"group,omitempty"`
+	GroupID             *int64   `json:"group_id,omitempty"`
+	Status              *string  `json:"status,omitempty"`
+	RemainQuota         *int     `json:"remain_quota,omitempty"`
+	Quota               *float64 `json:"quota,omitempty"`
+	UnlimitedQuota      *bool    `json:"unlimited_quota,omitempty"`
+	ExpiredTime         *int64   `json:"expired_time,omitempty"`
+	ExpiresAt           *string  `json:"expires_at,omitempty"`
+	ModelLimitsEnabled  *bool    `json:"model_limits_enabled,omitempty"`
+	ModelLimits         *string  `json:"model_limits,omitempty"`
+	AllowIPs            *string  `json:"allow_ips,omitempty"`
+	IPWhitelist         []string `json:"ip_whitelist,omitempty"`
+	IPBlacklist         []string `json:"ip_blacklist,omitempty"`
+	CrossGroupRetry     *bool    `json:"cross_group_retry,omitempty"`
+	RateLimit5h         *float64 `json:"rate_limit_5h,omitempty"`
+	RateLimit1d         *float64 `json:"rate_limit_1d,omitempty"`
+	RateLimit7d         *float64 `json:"rate_limit_7d,omitempty"`
+	ResetQuota          *bool    `json:"reset_quota,omitempty"`
+	ResetRateLimitUsage *bool    `json:"reset_rate_limit_usage,omitempty"`
 }
 
 // Connector 上游连接器统一接口。
@@ -69,6 +219,7 @@ type RateResult struct {
 //   - CheckAuth            使用现有 session 做一次轻量校验，确认未过期
 //   - GetBalance           拉取当前余额
 //   - GetRates             拉取当前所有可见的倍率
+//   - RedeemCode           在线兑换兑换码
 type Connector interface {
 	// GetTurnstileSiteKey 返回上游当前的 Turnstile site key。
 	// 站点没有开启 Turnstile 时返回 ""（不视作错误）。
@@ -77,7 +228,17 @@ type Connector interface {
 	Login(ctx context.Context, channel *Channel) (*AuthSession, error)
 	CheckAuth(ctx context.Context, channel *Channel, session *AuthSession) error
 	GetBalance(ctx context.Context, channel *Channel, session *AuthSession) (*BalanceResult, error)
+	GetCosts(ctx context.Context, channel *Channel, session *AuthSession) (*CostResult, error)
 	GetRates(ctx context.Context, channel *Channel, session *AuthSession) ([]RateResult, error)
+	RedeemCode(ctx context.Context, channel *Channel, session *AuthSession, code string) (*RedeemResult, error)
+	GetRechargeInfo(ctx context.Context, channel *Channel, session *AuthSession) (*RechargeInfo, error)
+	CreateRecharge(ctx context.Context, channel *Channel, session *AuthSession, req RechargeRequest) (*RechargeLaunch, error)
+	ListAPIKeys(ctx context.Context, channel *Channel, session *AuthSession, query APIKeyQuery) (*APIKeyPage, error)
+	ListAPIKeyGroups(ctx context.Context, channel *Channel, session *AuthSession) ([]APIKeyGroup, error)
+	CreateAPIKey(ctx context.Context, channel *Channel, session *AuthSession, req APIKeyCreateRequest) (*APIKey, error)
+	UpdateAPIKey(ctx context.Context, channel *Channel, session *AuthSession, id int64, req APIKeyUpdateRequest) (*APIKey, error)
+	DeleteAPIKey(ctx context.Context, channel *Channel, session *AuthSession, id int64) error
+	RevealAPIKey(ctx context.Context, channel *Channel, session *AuthSession, id int64) (string, error)
 }
 
 // Factory 构造一个全新的 Connector 实例。

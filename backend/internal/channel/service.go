@@ -30,6 +30,7 @@ type Service struct {
 	Channels     *storage.Channels
 	AuthSessions *storage.AuthSessions
 	Captchas     *storage.Captchas
+	Rates        *storage.Rates
 	MonitorLogs  *storage.MonitorLogs
 	Cipher       *crypto.Cipher
 }
@@ -38,6 +39,7 @@ func NewService(
 	channels *storage.Channels,
 	authSessions *storage.AuthSessions,
 	captchas *storage.Captchas,
+	rates *storage.Rates,
 	monitorLogs *storage.MonitorLogs,
 	cipher *crypto.Cipher,
 ) *Service {
@@ -45,6 +47,7 @@ func NewService(
 		Channels:     channels,
 		AuthSessions: authSessions,
 		Captchas:     captchas,
+		Rates:        rates,
 		MonitorLogs:  monitorLogs,
 		Cipher:       cipher,
 	}
@@ -552,6 +555,217 @@ func (s *Service) TestLogin(ctx context.Context, channelID uint) error {
 	}
 	_, err = s.login(ctx, c, resolved, conn)
 	return err
+}
+
+func (s *Service) RedeemCode(ctx context.Context, channelID uint, code string) (*connector.RedeemResult, error) {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return nil, errors.New("兑换码不能为空")
+	}
+
+	c, err := s.Channels.FindByID(channelID)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := s.Resolve(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := connector.For(connector.ChannelType(c.Type))
+	if err != nil {
+		return nil, err
+	}
+	session, err := s.EnsureSession(ctx, c, resolved, conn)
+	if err != nil {
+		return nil, err
+	}
+
+	result, err := conn.RedeemCode(ctx, resolved, session, code)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+
+	if result != nil && result.NewBalance != nil {
+		sampledAt := time.Now()
+		_ = s.Channels.UpdateBalance(c.ID, *result.NewBalance, &sampledAt, "")
+		if s.Rates != nil {
+			_ = s.Rates.AppendBalance(&storage.BalanceSnapshot{
+				ChannelID: c.ID,
+				Balance:   *result.NewBalance,
+				SampledAt: sampledAt,
+			})
+		}
+		return result, nil
+	}
+
+	if result != nil && result.Type == "balance" && s.Rates != nil {
+		bal, balErr := conn.GetBalance(ctx, resolved, session)
+		if balErr == nil && bal != nil {
+			sampledAt := bal.SampledAt
+			if sampledAt.IsZero() {
+				sampledAt = time.Now()
+			}
+			_ = s.Channels.UpdateBalance(c.ID, bal.Balance, &sampledAt, "")
+			if s.Rates != nil {
+				_ = s.Rates.AppendBalance(&storage.BalanceSnapshot{
+					ChannelID: c.ID,
+					Balance:   bal.Balance,
+					SampledAt: sampledAt,
+				})
+			}
+			result.NewBalance = &bal.Balance
+		}
+	}
+
+	return result, nil
+}
+
+func (s *Service) GetRechargeInfo(ctx context.Context, channelID uint) (*connector.RechargeInfo, error) {
+	c, err := s.Channels.FindByID(channelID)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := s.Resolve(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := connector.For(connector.ChannelType(c.Type))
+	if err != nil {
+		return nil, err
+	}
+	session, err := s.EnsureSession(ctx, c, resolved, conn)
+	if err != nil {
+		return nil, err
+	}
+	info, err := conn.GetRechargeInfo(ctx, resolved, session)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+	return info, nil
+}
+
+func (s *Service) CreateRecharge(ctx context.Context, channelID uint, req connector.RechargeRequest) (*connector.RechargeLaunch, error) {
+	c, err := s.Channels.FindByID(channelID)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := s.Resolve(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := connector.For(connector.ChannelType(c.Type))
+	if err != nil {
+		return nil, err
+	}
+	session, err := s.EnsureSession(ctx, c, resolved, conn)
+	if err != nil {
+		return nil, err
+	}
+	launch, err := conn.CreateRecharge(ctx, resolved, session, req)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+	return launch, nil
+}
+
+func (s *Service) ListAPIKeys(ctx context.Context, channelID uint, query connector.APIKeyQuery) (*connector.APIKeyPage, error) {
+	c, resolved, conn, session, err := s.prepareConnectorCall(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	page, err := conn.ListAPIKeys(ctx, resolved, session, query)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+	return page, nil
+}
+
+func (s *Service) ListAPIKeyGroups(ctx context.Context, channelID uint) ([]connector.APIKeyGroup, error) {
+	c, resolved, conn, session, err := s.prepareConnectorCall(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := conn.ListAPIKeyGroups(ctx, resolved, session)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+	return groups, nil
+}
+
+func (s *Service) CreateAPIKey(ctx context.Context, channelID uint, req connector.APIKeyCreateRequest) (*connector.APIKey, error) {
+	c, resolved, conn, session, err := s.prepareConnectorCall(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	key, err := conn.CreateAPIKey(ctx, resolved, session, req)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+	return key, nil
+}
+
+func (s *Service) UpdateAPIKey(ctx context.Context, channelID uint, keyID int64, req connector.APIKeyUpdateRequest) (*connector.APIKey, error) {
+	c, resolved, conn, session, err := s.prepareConnectorCall(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	key, err := conn.UpdateAPIKey(ctx, resolved, session, keyID, req)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+	return key, nil
+}
+
+func (s *Service) DeleteAPIKey(ctx context.Context, channelID uint, keyID int64) error {
+	c, resolved, conn, session, err := s.prepareConnectorCall(ctx, channelID)
+	if err != nil {
+		return err
+	}
+	if err := conn.DeleteAPIKey(ctx, resolved, session, keyID); err != nil {
+		return err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+	return nil
+}
+
+func (s *Service) RevealAPIKey(ctx context.Context, channelID uint, keyID int64) (string, error) {
+	c, resolved, conn, session, err := s.prepareConnectorCall(ctx, channelID)
+	if err != nil {
+		return "", err
+	}
+	key, err := conn.RevealAPIKey(ctx, resolved, session, keyID)
+	if err != nil {
+		return "", err
+	}
+	_ = s.Channels.SetLastError(c.ID, "")
+	return key, nil
+}
+
+func (s *Service) prepareConnectorCall(ctx context.Context, channelID uint) (*storage.Channel, *connector.Channel, connector.Connector, *connector.AuthSession, error) {
+	c, err := s.Channels.FindByID(channelID)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	resolved, err := s.Resolve(ctx, c)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	conn, err := connector.For(connector.ChannelType(c.Type))
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	session, err := s.EnsureSession(ctx, c, resolved, conn)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	return c, resolved, conn, session, nil
 }
 
 func errString(err error) string {

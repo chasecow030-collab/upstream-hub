@@ -2,50 +2,53 @@ package config
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/viper"
 	"github.com/worryzyy/upstream-hub/internal/storage"
+	"gopkg.in/yaml.v3"
 )
 
 type Config struct {
-	Server        ServerConfig        `mapstructure:"server"`
-	Database      DatabaseConfig      `mapstructure:"database"`
-	Security      SecurityConfig      `mapstructure:"security"`
-	Auth          AuthConfig          `mapstructure:"auth"`
-	Scheduler     SchedulerConfig     `mapstructure:"scheduler"`
-	Notifications NotificationsConfig `mapstructure:"notifications"`
-	Log           LogConfig           `mapstructure:"log"`
+	Server        ServerConfig        `mapstructure:"server" yaml:"server" json:"server"`
+	Database      DatabaseConfig      `mapstructure:"database" yaml:"database" json:"database"`
+	Security      SecurityConfig      `mapstructure:"security" yaml:"security" json:"security"`
+	Auth          AuthConfig          `mapstructure:"auth" yaml:"auth" json:"auth"`
+	Scheduler     SchedulerConfig     `mapstructure:"scheduler" yaml:"scheduler" json:"scheduler"`
+	Notifications NotificationsConfig `mapstructure:"notifications" yaml:"notifications" json:"notifications"`
+	Log           LogConfig           `mapstructure:"log" yaml:"log" json:"log"`
 }
 
 type ServerConfig struct {
-	Port           int      `mapstructure:"port"`
-	Mode           string   `mapstructure:"mode"`
-	TrustedProxies []string `mapstructure:"trustedProxies"`
-	BaseURL        string   `mapstructure:"baseURL"`
+	Port           int      `mapstructure:"port" yaml:"port" json:"port"`
+	Mode           string   `mapstructure:"mode" yaml:"mode" json:"mode"`
+	TrustedProxies []string `mapstructure:"trustedProxies" yaml:"trustedProxies" json:"trustedProxies"`
+	BaseURL        string   `mapstructure:"baseURL" yaml:"baseURL" json:"baseURL"`
 }
 
 type DatabaseConfig struct {
-	Host         string `mapstructure:"host"`
-	Port         int    `mapstructure:"port"`
-	User         string `mapstructure:"user"`
-	Password     string `mapstructure:"password"`
-	Name         string `mapstructure:"name"`
-	SSLMode      string `mapstructure:"sslMode"`
-	Timezone     string `mapstructure:"timezone"`
-	MaxOpenConns int    `mapstructure:"maxOpenConns"`
-	MaxIdleConns int    `mapstructure:"maxIdleConns"`
+	Driver       string `mapstructure:"driver" yaml:"driver" json:"driver"`
+	Path         string `mapstructure:"path" yaml:"path" json:"path"`
+	Host         string `mapstructure:"host" yaml:"host" json:"host"`
+	Port         int    `mapstructure:"port" yaml:"port" json:"port"`
+	User         string `mapstructure:"user" yaml:"user" json:"user"`
+	Password     string `mapstructure:"password" yaml:"password" json:"password"`
+	Name         string `mapstructure:"name" yaml:"name" json:"name"`
+	MaxOpenConns int    `mapstructure:"maxOpenConns" yaml:"maxOpenConns" json:"maxOpenConns"`
+	MaxIdleConns int    `mapstructure:"maxIdleConns" yaml:"maxIdleConns" json:"maxIdleConns"`
 }
 
 func (d DatabaseConfig) ToStorageConfig() storage.DBConfig {
 	return storage.DBConfig{
+		Driver:       storage.DBDriver(d.Driver),
+		Path:         d.Path,
 		Host:         d.Host,
 		Port:         d.Port,
 		User:         d.User,
 		Password:     d.Password,
 		Name:         d.Name,
-		SSLMode:      d.SSLMode,
-		Timezone:     d.Timezone,
 		MaxOpenConns: d.MaxOpenConns,
 		MaxIdleConns: d.MaxIdleConns,
 	}
@@ -53,7 +56,7 @@ func (d DatabaseConfig) ToStorageConfig() storage.DBConfig {
 
 type SecurityConfig struct {
 	// AppSecret 主密钥，用于 AES-GCM。优先从 APP_SECRET 环境变量读取。
-	AppSecret string `mapstructure:"appSecret"`
+	AppSecret string `mapstructure:"appSecret" yaml:"appSecret" json:"appSecret"`
 }
 
 // AuthConfig 后台单用户登录配置。
@@ -64,18 +67,18 @@ type SecurityConfig struct {
 // Enabled=true 时 Username/Password 是写死的管理员凭据，TokenSecret 用于签发 HMAC token。
 // 如果 TokenSecret 为空，会回退使用 Security.AppSecret，保证有合理默认。
 type AuthConfig struct {
-	Enabled         bool   `mapstructure:"enabled"`
-	Username        string `mapstructure:"username"`
-	Password        string `mapstructure:"password"`
-	TokenSecret     string `mapstructure:"tokenSecret"`
-	SessionTTLHours int    `mapstructure:"sessionTTLHours"`
+	Enabled         bool   `mapstructure:"enabled" yaml:"enabled" json:"enabled"`
+	Username        string `mapstructure:"username" yaml:"username" json:"username"`
+	Password        string `mapstructure:"password" yaml:"password" json:"password"`
+	TokenSecret     string `mapstructure:"tokenSecret" yaml:"tokenSecret" json:"tokenSecret"`
+	SessionTTLHours int    `mapstructure:"sessionTTLHours" yaml:"sessionTTLHours" json:"sessionTTLHours"`
 }
 
 type SchedulerConfig struct {
-	BalanceCron string          `mapstructure:"balanceCron"`
-	RateCron    string          `mapstructure:"rateCron"`
-	Concurrency int             `mapstructure:"concurrency"`
-	Retention   RetentionConfig `mapstructure:"retention"`
+	BalanceCron string          `mapstructure:"balanceCron" yaml:"balanceCron" json:"balanceCron"`
+	RateCron    string          `mapstructure:"rateCron" yaml:"rateCron" json:"rateCron"`
+	Concurrency int             `mapstructure:"concurrency" yaml:"concurrency" json:"concurrency"`
+	Retention   RetentionConfig `mapstructure:"retention" yaml:"retention" json:"retention"`
 }
 
 // RetentionConfig 历史数据保留策略。
@@ -83,10 +86,10 @@ type SchedulerConfig struct {
 // 字段为 0 表示该表不清理，永久保留（默认 rate_change_logs 永远保留，是核心业务数据）。
 // Cron 为空时不启动清理任务。
 type RetentionConfig struct {
-	Cron                 string `mapstructure:"cron"`
-	MonitorLogsDays      int    `mapstructure:"monitorLogsDays"`
-	BalanceSnapshotsDays int    `mapstructure:"balanceSnapshotsDays"`
-	NotificationLogsDays int    `mapstructure:"notificationLogsDays"`
+	Cron                 string `mapstructure:"cron" yaml:"cron" json:"cron"`
+	MonitorLogsDays      int    `mapstructure:"monitorLogsDays" yaml:"monitorLogsDays" json:"monitorLogsDays"`
+	BalanceSnapshotsDays int    `mapstructure:"balanceSnapshotsDays" yaml:"balanceSnapshotsDays" json:"balanceSnapshotsDays"`
+	NotificationLogsDays int    `mapstructure:"notificationLogsDays" yaml:"notificationLogsDays" json:"notificationLogsDays"`
 }
 
 // NotificationsConfig 通知去抖策略。所有字段都是"少烦我"取向，默认不丢消息只合并。
@@ -96,20 +99,20 @@ type RetentionConfig struct {
 //   - MinChangePct：涨跌幅 < X% 的 rate_changed 跳过推送（仍会写入 rate_change_logs）。
 //     0 = 全发，对应原始行为。
 //   - BalanceLowCooldownMinutes：同一渠道的 balance_low 在 X 分钟内不重复推送。
-//     0 = 不冷却（每次扫描发现仍 < 阈值都发）。冷却状态持久化在 PostgreSQL 的
+//     0 = 不冷却（每次扫描发现仍 < 阈值都发）。冷却状态持久化在数据库的
 //     notification_cooldowns 表，跨重启生效。
 //   - SendMaxAttempts：单条通知发送失败时最多尝试次数（含首次）。
 //     1 = 不重试。重试采用指数退避：1s / 2s / 4s …，上限 30s。
 type NotificationsConfig struct {
-	BatchRateChanges          bool    `mapstructure:"batchRateChanges"`
-	MinChangePct              float64 `mapstructure:"minChangePct"`
-	BalanceLowCooldownMinutes int     `mapstructure:"balanceLowCooldownMinutes"`
-	SendMaxAttempts           int     `mapstructure:"sendMaxAttempts"`
+	BatchRateChanges          bool    `mapstructure:"batchRateChanges" yaml:"batchRateChanges" json:"batchRateChanges"`
+	MinChangePct              float64 `mapstructure:"minChangePct" yaml:"minChangePct" json:"minChangePct"`
+	BalanceLowCooldownMinutes int     `mapstructure:"balanceLowCooldownMinutes" yaml:"balanceLowCooldownMinutes" json:"balanceLowCooldownMinutes"`
+	SendMaxAttempts           int     `mapstructure:"sendMaxAttempts" yaml:"sendMaxAttempts" json:"sendMaxAttempts"`
 }
 
 type LogConfig struct {
-	Level  string `mapstructure:"level"`
-	Format string `mapstructure:"format"`
+	Level  string `mapstructure:"level" yaml:"level" json:"level"`
+	Format string `mapstructure:"format" yaml:"format" json:"format"`
 }
 
 // Load 读取 config.yaml（可选）+ APP_SECRET / UPSTREAMHUB_* 环境变量覆盖。
@@ -117,10 +120,26 @@ type LogConfig struct {
 // 关键映射：
 //
 //	APP_SECRET                       -> security.appSecret
+//	UPSTREAMHUB_DATABASE_DRIVER      -> database.driver
+//	UPSTREAMHUB_DATABASE_PATH        -> database.path
 //	UPSTREAMHUB_DATABASE_HOST        -> database.host
 //	UPSTREAMHUB_SERVER_PORT          -> server.port
 //	UPSTREAMHUB_SCHEDULER_BALANCECRON-> scheduler.balanceCron
 func Load(path string) (*Config, error) {
+	cfg, _, err := load(path, true)
+	return cfg, err
+}
+
+func LoadWithPath(path string) (*Config, string, error) {
+	return load(path, true)
+}
+
+func LoadFile(path string) (*Config, error) {
+	cfg, _, err := load(path, false)
+	return cfg, err
+}
+
+func load(path string, withEnv bool) (*Config, string, error) {
 	v := viper.New()
 	v.SetConfigType("yaml")
 
@@ -135,36 +154,71 @@ func Load(path string) (*Config, error) {
 
 	setDefaults(v)
 
-	v.SetEnvPrefix("UPSTREAMHUB")
-	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	v.AutomaticEnv()
-	// APP_SECRET / ADMIN_USERNAME / ADMIN_PASSWORD / AUTH_ENABLED 是独立约定的环境变量名，不带前缀。
-	_ = v.BindEnv("security.appSecret", "APP_SECRET")
-	_ = v.BindEnv("auth.enabled", "AUTH_ENABLED")
-	_ = v.BindEnv("auth.username", "ADMIN_USERNAME")
-	_ = v.BindEnv("auth.password", "ADMIN_PASSWORD")
-	_ = v.BindEnv("auth.tokenSecret", "AUTH_TOKEN_SECRET")
-	// Viper 坑：AutomaticEnv 只对已通过 SetDefault / BindEnv / 配置文件注册过的 key 生效；
-	// 数据库的 user/password/name 没有合理的默认值（拒绝写"change-me"作默认），
-	// 因此显式 BindEnv 以确保从环境变量读取。
-	_ = v.BindEnv("database.host", "UPSTREAMHUB_DATABASE_HOST")
-	_ = v.BindEnv("database.port", "UPSTREAMHUB_DATABASE_PORT")
-	_ = v.BindEnv("database.user", "UPSTREAMHUB_DATABASE_USER")
-	_ = v.BindEnv("database.password", "UPSTREAMHUB_DATABASE_PASSWORD")
-	_ = v.BindEnv("database.name", "UPSTREAMHUB_DATABASE_NAME")
-	_ = v.BindEnv("database.sslMode", "UPSTREAMHUB_DATABASE_SSLMODE")
+	if withEnv {
+		v.SetEnvPrefix("UPSTREAMHUB")
+		v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+		v.AutomaticEnv()
+		// APP_SECRET / ADMIN_USERNAME / ADMIN_PASSWORD / AUTH_ENABLED 是独立约定的环境变量名，不带前缀。
+		_ = v.BindEnv("security.appSecret", "APP_SECRET")
+		_ = v.BindEnv("auth.enabled", "AUTH_ENABLED")
+		_ = v.BindEnv("auth.username", "ADMIN_USERNAME")
+		_ = v.BindEnv("auth.password", "ADMIN_PASSWORD")
+		_ = v.BindEnv("auth.tokenSecret", "AUTH_TOKEN_SECRET")
+		// Viper 坑：AutomaticEnv 只对已通过 SetDefault / BindEnv / 配置文件注册过的 key 生效；
+		// 数据库的 user/password 没有合理的默认值（拒绝写"change-me"作默认），
+		// 因此显式 BindEnv 以确保从环境变量读取。
+		_ = v.BindEnv("database.driver", "UPSTREAMHUB_DATABASE_DRIVER")
+		_ = v.BindEnv("database.path", "UPSTREAMHUB_DATABASE_PATH")
+		_ = v.BindEnv("database.host", "UPSTREAMHUB_DATABASE_HOST")
+		_ = v.BindEnv("database.port", "UPSTREAMHUB_DATABASE_PORT")
+		_ = v.BindEnv("database.user", "UPSTREAMHUB_DATABASE_USER")
+		_ = v.BindEnv("database.password", "UPSTREAMHUB_DATABASE_PASSWORD")
+		_ = v.BindEnv("database.name", "UPSTREAMHUB_DATABASE_NAME")
+	}
 
 	if err := v.ReadInConfig(); err != nil {
 		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
-			return nil, fmt.Errorf("read config: %w", err)
+			return nil, "", fmt.Errorf("read config: %w", err)
 		}
 	}
 
 	cfg := &Config{}
 	if err := v.Unmarshal(cfg); err != nil {
-		return nil, fmt.Errorf("unmarshal config: %w", err)
+		return nil, "", fmt.Errorf("unmarshal config: %w", err)
 	}
-	return cfg, nil
+	return cfg, v.ConfigFileUsed(), nil
+}
+
+func Save(path string, cfg *Config) error {
+	if path == "" {
+		return fmt.Errorf("config path is empty")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("mkdir config dir: %w", err)
+	}
+	body, err := yaml.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("marshal config: %w", err)
+	}
+	if err := os.WriteFile(path, body, 0o644); err != nil {
+		return fmt.Errorf("write config: %w", err)
+	}
+	return nil
+}
+
+func ResolvePath(requested, used string) string {
+	if requested != "" {
+		return requested
+	}
+	if used != "" {
+		return used
+	}
+	for _, candidate := range []string{"config.yaml", "backend/config.yaml"} {
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	return "backend/config.yaml"
 }
 
 func setDefaults(v *viper.Viper) {
@@ -172,10 +226,11 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.mode", "debug")
 	v.SetDefault("server.baseURL", "http://localhost:8418")
 
+	v.SetDefault("database.driver", "sqlite")
+	v.SetDefault("database.path", "./data/upstream-hub.db")
 	v.SetDefault("database.host", "localhost")
-	v.SetDefault("database.port", 54329)
-	v.SetDefault("database.sslMode", "disable")
-	v.SetDefault("database.timezone", "Asia/Shanghai")
+	v.SetDefault("database.port", 3306)
+	v.SetDefault("database.name", "upstreamhub")
 	v.SetDefault("database.maxOpenConns", 20)
 	v.SetDefault("database.maxIdleConns", 5)
 

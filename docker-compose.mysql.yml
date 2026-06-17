@@ -1,0 +1,35 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: upstreamhub-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-upstreamhub}
+      MYSQL_USER: ${MYSQL_USER:-upstreamhub}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root}
+    ports:
+      - "${MYSQL_PORT:-33069}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u${MYSQL_USER:-upstreamhub} -p${MYSQL_PASSWORD:-change-me}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  app:
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      UPSTREAMHUB_DATABASE_DRIVER: mysql
+      UPSTREAMHUB_DATABASE_HOST: mysql
+      UPSTREAMHUB_DATABASE_PORT: 3306
+      UPSTREAMHUB_DATABASE_USER: ${MYSQL_USER:-upstreamhub}
+      UPSTREAMHUB_DATABASE_PASSWORD: ${MYSQL_PASSWORD:-change-me}
+      UPSTREAMHUB_DATABASE_NAME: ${MYSQL_DATABASE:-upstreamhub}
+
+volumes:
+  mysql-data:

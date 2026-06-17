@@ -11,6 +11,7 @@ import (
 func registerDashboard(g *gin.RouterGroup, d *Deps) {
 	g.GET("/dashboard/summary", func(c *gin.Context) { dashboardSummary(c, d) })
 	g.GET("/dashboard/balance-trend", func(c *gin.Context) { dashboardBalanceTrend(c, d) })
+	g.GET("/dashboard/cost-trend", func(c *gin.Context) { dashboardCostTrend(c, d) })
 }
 
 type dashboardLowest struct {
@@ -25,6 +26,8 @@ type dashboardChannelStat struct {
 	Type           string   `json:"type"`
 	MonitorEnabled bool     `json:"monitor_enabled"`
 	LastBalance    *float64 `json:"last_balance,omitempty"`
+	TodayCost      *float64 `json:"today_cost,omitempty"`
+	TotalCost      *float64 `json:"total_cost,omitempty"`
 	LastError      string   `json:"last_error,omitempty"`
 }
 
@@ -37,6 +40,8 @@ func dashboardSummary(c *gin.Context, d *Deps) {
 
 	stats := make([]dashboardChannelStat, 0, len(channels))
 	var totalBalance float64
+	var todayTotalCost float64
+	var totalCost float64
 	var lowest *dashboardLowest
 	var activeCount, failedCount int
 
@@ -47,6 +52,8 @@ func dashboardSummary(c *gin.Context, d *Deps) {
 			Type:           string(ch.Type),
 			MonitorEnabled: ch.MonitorEnabled,
 			LastBalance:    ch.LastBalance,
+			TodayCost:      ch.TodayCost,
+			TotalCost:      ch.TotalCost,
 			LastError:      ch.LastError,
 		}
 		stats = append(stats, stat)
@@ -61,6 +68,12 @@ func dashboardSummary(c *gin.Context, d *Deps) {
 				bal := *ch.LastBalance
 				lowest = &dashboardLowest{ChannelID: ch.ID, Name: ch.Name, Balance: &bal}
 			}
+		}
+		if ch.TodayCost != nil {
+			todayTotalCost += *ch.TodayCost
+		}
+		if ch.TotalCost != nil {
+			totalCost += *ch.TotalCost
 		}
 	}
 
@@ -81,6 +94,8 @@ func dashboardSummary(c *gin.Context, d *Deps) {
 			"active_channels":          activeCount,
 			"failed_channels":          failedCount,
 			"total_balance":            totalBalance,
+			"today_total_cost":         todayTotalCost,
+			"total_cost":               totalCost,
 			"lowest_balance":           lowest,
 			"channels":                 stats,
 			"recent_rate_changes":      recentChanges,
@@ -95,6 +110,19 @@ func dashboardBalanceTrend(c *gin.Context, d *Deps) {
 		days = 7
 	}
 	trend, err := d.Rates.AggregateBalanceTrend(days)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": trend})
+}
+
+func dashboardCostTrend(c *gin.Context, d *Deps) {
+	days, _ := strconv.Atoi(c.DefaultQuery("days", "7"))
+	if days <= 0 {
+		days = 7
+	}
+	trend, err := d.Rates.AggregateCostTrend(days)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err)
 		return

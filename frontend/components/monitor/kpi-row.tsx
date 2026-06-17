@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowUpRight, DollarSign, MessageSquare } from "lucide-react"
+import { ArrowUpRight, DollarSign, MessageSquare, Wallet } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
 import { useDashboardSummary, useRateChanges } from "@/lib/queries"
@@ -32,6 +32,8 @@ export function KpiRow() {
   const active = data?.active_channels ?? 0
   const failed = data?.failed_channels ?? 0
   const totalBalance = data?.total_balance ?? 0
+  const todayTotalCost = data?.today_total_cost ?? 0
+  const totalCost = data?.total_cost ?? 0
   const lowest = data?.lowest_balance ?? null
 
   const todayChangeCount = countTodayChanges(recentChanges.data ?? [])
@@ -52,6 +54,30 @@ export function KpiRow() {
         </span>
       ) : (
         <span className="text-muted-foreground">{"—"}</span>
+      ),
+    },
+    {
+      label: "今日总消费",
+      value: money(todayTotalCost),
+      icon: Wallet,
+      iconBg: "bg-warning/10",
+      iconColor: "text-warning",
+      footer: (
+        <span className="text-muted-foreground">
+          {todayTotalCost > 0 ? "按实际扣费统计" : "今日暂无消费"}
+        </span>
+      ),
+    },
+    {
+      label: "累计消费",
+      value: money(totalCost),
+      icon: DollarSign,
+      iconBg: "bg-brand/10",
+      iconColor: "text-brand",
+      footer: (
+        <span className="text-muted-foreground">
+          {totalCost > 0 ? "全渠道累计实际扣费" : "暂无累计消费"}
+        </span>
       ),
     },
     {
@@ -97,7 +123,7 @@ export function KpiRow() {
   ]
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
       {kpis.map((k) => (
         <Card
           key={k.label}

@@ -2,13 +2,17 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/worryzyy/upstream-hub/internal/channel"
+	"github.com/worryzyy/upstream-hub/internal/connector"
 	"github.com/worryzyy/upstream-hub/internal/progress"
 	"github.com/worryzyy/upstream-hub/internal/storage"
 )
@@ -17,6 +21,7 @@ func registerChannels(g *gin.RouterGroup, d *Deps) {
 	gp := g.Group("/channels")
 	gp.GET("", func(c *gin.Context) { listChannels(c, d) })
 	gp.POST("", func(c *gin.Context) { createChannel(c, d) })
+	gp.POST("/sync-all", func(c *gin.Context) { syncAllChannels(c, d) })
 	gp.GET("/:id", func(c *gin.Context) { getChannel(c, d) })
 	gp.PUT("/:id", func(c *gin.Context) { updateChannel(c, d) })
 	gp.DELETE("/:id", func(c *gin.Context) { deleteChannel(c, d) })
@@ -25,6 +30,15 @@ func registerChannels(g *gin.RouterGroup, d *Deps) {
 	gp.POST("/:id/test-login", func(c *gin.Context) { testLogin(c, d) })
 	gp.POST("/:id/refresh-balance", func(c *gin.Context) { refreshBalance(c, d) })
 	gp.POST("/:id/refresh-rates", func(c *gin.Context) { refreshRates(c, d) })
+	gp.POST("/:id/redeem", func(c *gin.Context) { redeemChannel(c, d) })
+	gp.GET("/:id/recharge-info", func(c *gin.Context) { channelRechargeInfo(c, d) })
+	gp.POST("/:id/recharge", func(c *gin.Context) { createChannelRecharge(c, d) })
+	gp.GET("/:id/api-keys/groups", func(c *gin.Context) { listChannelAPIKeyGroups(c, d) })
+	gp.GET("/:id/api-keys", func(c *gin.Context) { listChannelAPIKeys(c, d) })
+	gp.POST("/:id/api-keys", func(c *gin.Context) { createChannelAPIKey(c, d) })
+	gp.PUT("/:id/api-keys/:key_id", func(c *gin.Context) { updateChannelAPIKey(c, d) })
+	gp.DELETE("/:id/api-keys/:key_id", func(c *gin.Context) { deleteChannelAPIKey(c, d) })
+	gp.POST("/:id/api-keys/:key_id/reveal", func(c *gin.Context) { revealChannelAPIKey(c, d) })
 	gp.POST("/:id/sync", func(c *gin.Context) { syncChannel(c, d) })
 	gp.GET("/:id/rates", func(c *gin.Context) { channelRates(c, d) })
 	gp.GET("/:id/balance-history", func(c *gin.Context) { balanceHistory(c, d) })
@@ -56,6 +70,19 @@ type channelUpdateInput struct {
 	BalanceThreshold *float64                `json:"balance_threshold"`
 	MonitorEnabled   *bool                   `json:"monitor_enabled"`
 }
+
+type channelRedeemInput struct {
+	Code string `json:"code"`
+}
+
+type channelRechargeInput struct {
+	Amount        float64 `json:"amount"`
+	PaymentMethod string  `json:"payment_method"`
+	IsMobile      bool    `json:"is_mobile"`
+}
+
+type channelAPIKeyCreateInput = connector.APIKeyCreateRequest
+type channelAPIKeyUpdateInput = connector.APIKeyUpdateRequest
 
 func listChannels(c *gin.Context, d *Deps) {
 	list, err := d.Channels.List()
@@ -169,9 +196,20 @@ func testLogin(c *gin.Context, d *Deps) {
 		fail(c, http.StatusBadRequest, err)
 		return
 	}
+	ch, err := d.Channels.FindByID(id)
+	if err != nil {
+		fail(c, http.StatusNotFound, err)
+		return
+	}
 
 	obs := setupSSE(c)
-	ctx := progress.WithObserver(c.Request.Context(), obs)
+	ctx := progress.WithObserver(c.Request.Context(), channelScopedObserver{
+		base:        obs,
+		channelID:   ch.ID,
+		channelName: ch.Name,
+		index:       1,
+		total:       1,
+	})
 
 	if err := d.ChannelSvc.TestLogin(ctx, id); err != nil {
 		progress.Fail(ctx, progress.StageError, err.Error())
@@ -216,6 +254,198 @@ func refreshRates(c *gin.Context, d *Deps) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
+func redeemChannel(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	if _, err := d.Channels.FindByID(id); err != nil {
+		fail(c, http.StatusNotFound, err)
+		return
+	}
+
+	var in channelRedeemInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	res, err := d.ChannelSvc.RedeemCode(c.Request.Context(), id, in.Code)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": res})
+}
+
+func channelRechargeInfo(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	info, err := d.ChannelSvc.GetRechargeInfo(c.Request.Context(), id)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": info})
+}
+
+func createChannelRecharge(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	var in channelRechargeInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	if in.Amount <= 0 {
+		fail(c, http.StatusBadRequest, fmt.Errorf("充值金额必须大于 0"))
+		return
+	}
+	if in.PaymentMethod != "alipay" && in.PaymentMethod != "wxpay" {
+		fail(c, http.StatusBadRequest, fmt.Errorf("仅支持 alipay 或 wxpay"))
+		return
+	}
+	res, err := d.ChannelSvc.CreateRecharge(c.Request.Context(), id, connector.RechargeRequest{
+		Amount:        in.Amount,
+		PaymentMethod: in.PaymentMethod,
+		IsMobile:      in.IsMobile,
+	})
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": res})
+}
+
+func listChannelAPIKeys(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	page, pageSize, err := parsePageQuery(c)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	res, err := d.ChannelSvc.ListAPIKeys(c.Request.Context(), id, connector.APIKeyQuery{
+		Page:     page,
+		PageSize: pageSize,
+		Search:   c.Query("search"),
+		Status:   c.Query("status"),
+		GroupID:  c.Query("group_id"),
+	})
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": res})
+}
+
+func listChannelAPIKeyGroups(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	res, err := d.ChannelSvc.ListAPIKeyGroups(c.Request.Context(), id)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": res})
+}
+
+func createChannelAPIKey(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	var in channelAPIKeyCreateInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(in.Name) == "" {
+		fail(c, http.StatusBadRequest, fmt.Errorf("密钥名称不能为空"))
+		return
+	}
+	res, err := d.ChannelSvc.CreateAPIKey(c.Request.Context(), id, connector.APIKeyCreateRequest(in))
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": res})
+}
+
+func updateChannelAPIKey(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	keyID, err := int64Param(c, "key_id")
+	if err != nil || keyID <= 0 {
+		fail(c, http.StatusBadRequest, fmt.Errorf("密钥 ID 无效"))
+		return
+	}
+	var in channelAPIKeyUpdateInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	res, err := d.ChannelSvc.UpdateAPIKey(c.Request.Context(), id, keyID, connector.APIKeyUpdateRequest(in))
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": res})
+}
+
+func deleteChannelAPIKey(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	keyID, err := int64Param(c, "key_id")
+	if err != nil || keyID <= 0 {
+		fail(c, http.StatusBadRequest, fmt.Errorf("密钥 ID 无效"))
+		return
+	}
+	if err := d.ChannelSvc.DeleteAPIKey(c.Request.Context(), id, keyID); err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+func revealChannelAPIKey(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	keyID, err := int64Param(c, "key_id")
+	if err != nil || keyID <= 0 {
+		fail(c, http.StatusBadRequest, fmt.Errorf("密钥 ID 无效"))
+		return
+	}
+	key, err := d.ChannelSvc.RevealAPIKey(c.Request.Context(), id, keyID)
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": gin.H{"key": key}})
+}
+
 func channelRates(c *gin.Context, d *Deps) {
 	id, err := uintParam(c, "id")
 	if err != nil {
@@ -248,6 +478,25 @@ func balanceHistory(c *gin.Context, d *Deps) {
 func uintParam(c *gin.Context, name string) (uint, error) {
 	id, err := strconv.ParseUint(c.Param(name), 10, 64)
 	return uint(id), err
+}
+
+func int64Param(c *gin.Context, name string) (int64, error) {
+	return strconv.ParseInt(c.Param(name), 10, 64)
+}
+
+func parsePageQuery(c *gin.Context) (int, int, error) {
+	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if err != nil || page < 1 {
+		return 0, 0, fmt.Errorf("page 必须是正整数")
+	}
+	pageSize, err := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	if err != nil || pageSize < 1 {
+		return 0, 0, fmt.Errorf("page_size 必须是正整数")
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	return page, pageSize, nil
 }
 
 // setupSSE 给 ResponseWriter 设上 text/event-stream 头，返回一个就绪的 sseObserver。
@@ -309,6 +558,22 @@ func (o *sseObserver) Emit(ev progress.Event) {
 	}
 }
 
+type channelScopedObserver struct {
+	base        progress.Observer
+	channelID   uint
+	channelName string
+	index       int
+	total       int
+}
+
+func (o channelScopedObserver) Emit(ev progress.Event) {
+	ev.ChannelID = o.channelID
+	ev.ChannelName = o.channelName
+	ev.Index = o.index
+	ev.Total = o.total
+	o.base.Emit(ev)
+}
+
 // syncChannel 通过 SSE 把整个同步过程的子步骤实时推给前端。
 //
 //	GET / POST /api/channels/:id/sync
@@ -329,7 +594,13 @@ func syncChannel(c *gin.Context, d *Deps) {
 	}
 
 	obs := setupSSE(c)
-	ctx := progress.WithObserver(c.Request.Context(), obs)
+	ctx := progress.WithObserver(c.Request.Context(), channelScopedObserver{
+		base:        obs,
+		channelID:   ch.ID,
+		channelName: ch.Name,
+		index:       1,
+		total:       1,
+	})
 
 	// 串行执行：先余额，再倍率。任一步失败仍尝试下一个，但用 done 表示整体状态。
 	balErr := d.Monitor.RefreshBalance(ctx, ch)
@@ -345,4 +616,66 @@ func syncChannel(c *gin.Context, d *Deps) {
 	default:
 		progress.OK(ctx, progress.StageDone, "同步完成")
 	}
+}
+
+func syncAllChannels(c *gin.Context, d *Deps) {
+	list, err := d.Channels.List()
+	if err != nil {
+		fail(c, http.StatusInternalServerError, err)
+		return
+	}
+
+	obs := setupSSE(c)
+	baseCtx := c.Request.Context()
+	total := len(list)
+	var successCount, failedCount int
+
+	if total == 0 {
+		obs.Emit(progress.Event{
+			Stage:   progress.StageDone,
+			Message: "批量同步完成：成功 0，失败 0",
+			Time:    time.Now(),
+		})
+		return
+	}
+
+	for i := range list {
+		ch := list[i]
+		scoped := channelScopedObserver{
+			base:        obs,
+			channelID:   ch.ID,
+			channelName: ch.Name,
+			index:       i + 1,
+			total:       total,
+		}
+		ctx := progress.WithObserver(baseCtx, scoped)
+
+		if err := d.Monitor.RefreshBalance(ctx, &ch); err != nil {
+			failedCount++
+			scoped.Emit(progress.Event{
+				Stage:   progress.StageError,
+				Message: fmt.Sprintf("同步失败：%v", err),
+				Time:    time.Now(),
+			})
+			continue
+		}
+
+		successCount++
+		scoped.Emit(progress.Event{
+			Stage:   progress.StageDone,
+			Message: "同步完成",
+			Time:    time.Now(),
+		})
+	}
+
+	summary := fmt.Sprintf("批量同步完成：成功 %d，失败 %d", successCount, failedCount)
+	stage := progress.StageDone
+	if failedCount > 0 {
+		stage = progress.StageError
+	}
+	obs.Emit(progress.Event{
+		Stage:   stage,
+		Message: summary,
+		Time:    time.Now(),
+	})
 }

@@ -32,6 +32,18 @@ export function shortTime(iso?: string | null): string {
   return d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
 }
 
+export function dateTime(iso?: string | null): string {
+  if (!iso) return "—"
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return "—"
+  return d.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+}
+
 /** 货币格式：$1,234.56。 */
 export function money(value: number | null | undefined, opts?: { precise?: boolean }) {
   if (value == null || !Number.isFinite(value)) return "—"
@@ -42,6 +54,14 @@ export function money(value: number | null | undefined, opts?: { precise?: boole
       maximumFractionDigits: opts?.precise ? 4 : 2,
     })
   )
+}
+
+export function decimal(value: number | null | undefined, digits = 2) {
+  if (value == null || !Number.isFinite(value)) return "—"
+  return value.toLocaleString("en-US", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: digits,
+  })
 }
 
 /** 把倍率渲染成"1.20 → 1.50"。 */

@@ -5,6 +5,8 @@ import { toast } from "sonner"
 import {
   CheckCircle2,
   ChevronDown,
+  CreditCard,
+  KeyRound,
   Loader2,
   LogIn,
   Pause,
@@ -13,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  Gift,
   XCircle,
 } from "lucide-react"
 import { Card } from "@/components/ui/card"
@@ -28,9 +31,12 @@ import { apiFetch } from "@/lib/api"
 import { useTriggerRefresh } from "@/lib/refresh-context"
 import { channelTypeLabel, money, relativeTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { syncChannelStream, testLoginStream, type ProgressEvent } from "@/lib/sync-stream"
-import type { Channel } from "@/lib/api-types"
+import { syncAllChannelsStream, syncChannelStream, testLoginStream, type ProgressEvent } from "@/lib/sync-stream"
+import type { Channel, ChannelRedeemResult } from "@/lib/api-types"
 import { ChannelFormDialog } from "@/components/monitor/channel-form-dialog"
+import { ChannelRedeemDialog } from "@/components/monitor/channel-redeem-dialog"
+import { ChannelRechargeDialog } from "@/components/monitor/channel-recharge-dialog"
+import { ChannelAPIKeysDialog } from "@/components/monitor/channel-api-keys-dialog"
 
 type Status = "healthy" | "low" | "failed" | "idle"
 
@@ -174,11 +180,18 @@ function emptySyncState(): ChannelSyncState {
   return { running: false, events: [], latest: null, finalOk: null, fading: false }
 }
 
+interface BulkSyncState {
+  running: boolean
+  completed: number
+  total: number
+}
+
 const stageLabel: Record<ProgressEvent["stage"], string> = {
   captcha: "打码",
   session: "会话",
   login: "登录",
   balance: "余额",
+  cost: "消费",
   rates: "倍率",
   done: "完成",
   error: "失败",
@@ -189,7 +202,8 @@ const stageOrder: Record<ProgressEvent["stage"], number> = {
   session: 2,
   login: 3,
   balance: 4,
-  rates: 5,
+  cost: 5,
+  rates: 6,
   done: 9,
   error: 9,
 }
@@ -233,7 +247,7 @@ function SyncProgressStrip({ state }: { state: ChannelSyncState }) {
             return (
               <li
                 key={ev.stage}
-                className="flex items-center gap-2 text-xs animate-in fade-in duration-200"
+                className="flex items-start gap-2 text-xs animate-in fade-in duration-200"
               >
                 <Icon
                   className={cn("size-3.5 shrink-0", tone, running && "animate-spin")}
@@ -241,14 +255,16 @@ function SyncProgressStrip({ state }: { state: ChannelSyncState }) {
                 <span className="w-9 shrink-0 text-[11px] text-muted-foreground">
                   {stageLabel[ev.stage]}
                 </span>
-                <span
-                  className={cn(
-                    "truncate",
-                    failed ? "text-danger" : running ? "text-foreground/80" : "text-foreground",
-                  )}
-                >
-                  {ev.message}
-                </span>
+                <div className="min-w-0 flex-1 overflow-x-auto">
+                  <span
+                    className={cn(
+                      "block whitespace-pre-wrap",
+                      failed ? "text-danger" : running ? "text-foreground/80" : "text-foreground",
+                    )}
+                  >
+                    {ev.message}
+                  </span>
+                </div>
               </li>
             )
           })}
@@ -264,9 +280,14 @@ export function ChannelCards() {
   const { confirm, dialog: confirmDialog } = useConfirm()
   const [editing, setEditing] = useState<Channel | null>(null)
   const [creating, setCreating] = useState(false)
+  const [redeeming, setRedeeming] = useState<Channel | null>(null)
+  const [recharging, setRecharging] = useState<Channel | null>(null)
+  const [managingKeys, setManagingKeys] = useState<Channel | null>(null)
   const [busyAction, setBusyAction] = useState<string | null>(null)
   // 每个渠道当前 sync 进度（最新一条事件） + 历史事件
   const [syncState, setSyncState] = useState<Record<number, ChannelSyncState>>({})
+  const [bulkSync, setBulkSync] = useState<BulkSyncState>({ running: false, completed: 0, total: 0 })
+  const anySyncRunning = bulkSync.running || Object.values(syncState).some((s) => s.running)
 
   // 成功后自动消失需要的两段定时器：先 5s 显示，再 500ms 过渡（与 strip 的 transition-opacity duration-500 对齐）。
   const hideTimers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
@@ -356,6 +377,72 @@ export function ChannelCards() {
     }
   }
 
+  async function startBulkSync() {
+    const list = channels ?? []
+    if (list.length === 0) return
+
+    for (const channel of list) {
+      clearHideTimer(channel.id)
+      patchSync(channel.id, () => ({
+        running: true,
+        events: [],
+        latest: null,
+        finalOk: null,
+        fading: false,
+      }))
+    }
+
+    setBulkSync({ running: true, completed: 0, total: list.length })
+    try {
+      await syncAllChannelsStream({
+        onEvent: (ev) => {
+          if (ev.channel_id != null) {
+            patchSync(ev.channel_id, (prev) => ({
+              ...prev,
+              events: [...prev.events, ev],
+              latest: ev,
+              running: ev.stage !== "done" && ev.stage !== "error",
+              finalOk: ev.stage === "done" ? true : ev.stage === "error" ? false : prev.finalOk,
+              fading: false,
+            }))
+            if (ev.stage === "done") {
+              scheduleHide(ev.channel_id)
+            }
+          }
+
+          if (ev.index != null && ev.total != null) {
+            setBulkSync((prev) => ({
+              ...prev,
+              completed: Math.max(prev.completed, ev.index ?? prev.completed),
+              total: ev.total ?? prev.total,
+            }))
+          }
+
+          if (ev.channel_id == null && (ev.stage === "done" || ev.stage === "error")) {
+            if (ev.stage === "done") {
+              toast.success(ev.message)
+            } else {
+              toast.error(ev.message)
+            }
+          }
+        },
+      })
+    } catch (e) {
+      const err = e as Error
+      toast.error(err.message || "批量同步失败")
+    } finally {
+      setSyncState((s) => {
+        const next: Record<number, ChannelSyncState> = {}
+        for (const [id, state] of Object.entries(s)) {
+          next[Number(id)] = { ...state, running: false }
+        }
+        return next
+      })
+      setBulkSync((prev) => ({ ...prev, running: false }))
+      refresh()
+    }
+  }
+
   async function withBusy(key: string, fn: () => Promise<unknown>) {
     setBusyAction(key)
     try {
@@ -369,6 +456,20 @@ export function ChannelCards() {
     }
   }
 
+  function renderRedeemSummary(result: ChannelRedeemResult) {
+    if (result.type === "subscription") {
+      const group = result.group_name ? ` · ${result.group_name}` : ""
+      const days = result.validity_days ? ` · ${result.validity_days} 天` : ""
+      return `${result.message || "兑换成功"}${group}${days}`
+    }
+    if (result.type === "concurrency") {
+      const extra = result.new_concurrency != null ? ` · 当前并发 ${result.new_concurrency}` : ""
+      return `${result.message || "兑换成功"}${extra}`
+    }
+    const extra = result.new_balance != null ? ` · 当前余额 ${money(result.new_balance)}` : ""
+    return `${result.message || "兑换成功"}${extra}`
+  }
+
   return (
     <section>
       <div className="mb-3 flex items-center justify-between">
@@ -380,6 +481,16 @@ export function ChannelCards() {
           <span className="text-xs text-muted-foreground">
             {channels?.length ?? 0}{" 个渠道"}
           </span>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5 text-xs"
+            disabled={anySyncRunning}
+            onClick={() => void startBulkSync()}
+          >
+            <RefreshCw className={cn("size-3.5", bulkSync.running && "animate-spin")} />
+            {bulkSync.running ? `同步中 ${bulkSync.completed}/${bulkSync.total}` : "同步"}
+          </Button>
           <Button
             size="sm"
             className="gap-1.5 text-xs"
@@ -441,6 +552,8 @@ export function ChannelCards() {
 
                 <div className="mt-3 divide-y divide-border">
                   <Row label="余额">{money(c.last_balance)}</Row>
+                  <Row label="今日消费">{money(c.today_cost)}</Row>
+                  <Row label="累计消费">{money(c.total_cost)}</Row>
                   <Row label="阈值">{c.balance_threshold > 0 ? money(c.balance_threshold) : "未设置"}</Row>
                   <Row label="状态">
                     <span className={cn("inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium", meta.cls)}>
@@ -464,7 +577,7 @@ export function ChannelCards() {
                     variant="outline"
                     size="sm"
                     className="gap-1 text-xs"
-                    disabled={!!syncState[c.id]?.running}
+                    disabled={!!syncState[c.id]?.running || anySyncRunning}
                     onClick={() => startStream(c, "sync")}
                   >
                     <RefreshCw
@@ -476,11 +589,38 @@ export function ChannelCards() {
                     variant="outline"
                     size="sm"
                     className="gap-1 text-xs"
-                    disabled={!!syncState[c.id]?.running}
+                    disabled={!!syncState[c.id]?.running || anySyncRunning}
                     onClick={() => startStream(c, "test-login")}
+                    >
+                      <LogIn className="size-3" />
+                      {"测试登录"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1 text-xs"
+                    onClick={() => setRecharging(c)}
                   >
-                    <LogIn className="size-3" />
-                    {"测试登录"}
+                    <CreditCard className="size-3" />
+                    {"充值"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1 text-xs"
+                    onClick={() => setRedeeming(c)}
+                  >
+                    <Gift className="size-3" />
+                    {"兑换"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="gap-1 text-xs"
+                    onClick={() => setManagingKeys(c)}
+                  >
+                    <KeyRound className="size-3" />
+                    {"密钥"}
                   </Button>
                   <Button
                     variant="outline"
@@ -554,6 +694,33 @@ export function ChannelCards() {
           if (!v) setEditing(null)
         }}
         channel={editing}
+      />
+
+      <ChannelRedeemDialog
+        open={redeeming != null}
+        onOpenChange={(v) => {
+          if (!v) setRedeeming(null)
+        }}
+        channel={redeeming}
+        onSuccess={(result) => {
+          toast.success(renderRedeemSummary(result))
+        }}
+      />
+
+      <ChannelRechargeDialog
+        open={recharging != null}
+        onOpenChange={(v) => {
+          if (!v) setRecharging(null)
+        }}
+        channel={recharging}
+      />
+
+      <ChannelAPIKeysDialog
+        open={managingKeys != null}
+        onOpenChange={(v) => {
+          if (!v) setManagingKeys(null)
+        }}
+        channel={managingKeys}
       />
 
       {confirmDialog}

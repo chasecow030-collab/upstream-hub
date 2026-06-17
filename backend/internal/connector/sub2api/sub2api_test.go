@@ -1,0 +1,351 @@
+package sub2api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/worryzyy/upstream-hub/internal/connector"
+)
+
+func TestGetCosts(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/usage/dashboard/stats", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"","data":{"today_actual_cost":1.23,"total_actual_cost":45.67}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	res, err := c.GetCosts(context.Background(), &connector.Channel{
+		SiteURL: srv.URL,
+	}, &connector.AuthSession{
+		AccessToken: "token",
+	})
+	if err != nil {
+		t.Fatalf("GetCosts: %v", err)
+	}
+	if res.TodayCost != 1.23 {
+		t.Fatalf("today cost = %v, want 1.23", res.TodayCost)
+	}
+	if res.TotalCost != 45.67 {
+		t.Fatalf("total cost = %v, want 45.67", res.TotalCost)
+	}
+}
+
+func TestGetRechargeInfo(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/payment/checkout-info", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"","data":{"methods":{"alipay_direct":{"payment_type":"alipay","currency":"CNY","fee_rate":0,"single_min":5,"single_max":100},"wxpay":{"payment_type":"wxpay","currency":"CNY","fee_rate":0,"single_min":8,"single_max":80},"stripe":{"payment_type":"stripe","single_min":10,"single_max":90}},"global_min":5,"global_max":100,"help_text":"请联系客服","help_image_url":"https://img.example/help.png","alipay_force_qrcode":true}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	info, err := c.GetRechargeInfo(context.Background(), &connector.Channel{
+		SiteURL: srv.URL,
+	}, &connector.AuthSession{AccessToken: "token"})
+	if err != nil {
+		t.Fatalf("GetRechargeInfo: %v", err)
+	}
+	if len(info.Methods) != 2 {
+		t.Fatalf("methods len = %d, want 2", len(info.Methods))
+	}
+	if info.Methods[0].Type != "alipay" || info.Methods[1].Type != "wxpay" {
+		t.Fatalf("methods = %#v", info.Methods)
+	}
+	if !info.AlipayForceQRCode {
+		t.Fatal("want force qrcode")
+	}
+}
+
+func TestGetRechargeInfoFiltersUnavailable(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/payment/checkout-info", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"","data":{"methods":{"alipay":{"single_min":5,"single_max":100,"available":false},"wxpay":{"single_min":8,"single_max":80,"available":true}},"global_min":5,"global_max":100}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	info, err := c.GetRechargeInfo(context.Background(), &connector.Channel{
+		SiteURL: srv.URL,
+	}, &connector.AuthSession{AccessToken: "token"})
+	if err != nil {
+		t.Fatalf("GetRechargeInfo: %v", err)
+	}
+	if len(info.Methods) != 1 || info.Methods[0].Type != "wxpay" {
+		t.Fatalf("methods = %#v", info.Methods)
+	}
+}
+
+func TestGetRechargeInfoFallsBackToAvailableAlias(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/payment/checkout-info", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"","data":{"methods":{"alipay":{"single_min":50,"single_max":60,"available":false},"alipay_direct":{"single_min":5,"single_max":100,"available":true}},"global_min":5,"global_max":100}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	info, err := c.GetRechargeInfo(context.Background(), &connector.Channel{
+		SiteURL: srv.URL,
+	}, &connector.AuthSession{AccessToken: "token"})
+	if err != nil {
+		t.Fatalf("GetRechargeInfo: %v", err)
+	}
+	if len(info.Methods) != 1 || info.Methods[0].Type != "alipay" || info.Methods[0].MinAmount != 5 {
+		t.Fatalf("methods = %#v", info.Methods)
+	}
+}
+
+func TestCreateRechargePrefersQRCodeOnDesktop(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/payment/orders", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"","data":{"pay_url":"https://pay.example.com/redirect","qr_code":"weixin://wxpay/bizpayurl?pr=test","expires_at":"2026-01-02T03:04:05Z"}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	launch, err := c.CreateRecharge(context.Background(), &connector.Channel{
+		SiteURL: srv.URL,
+	}, &connector.AuthSession{AccessToken: "token"}, connector.RechargeRequest{
+		Amount:        12.5,
+		PaymentMethod: "wxpay",
+		IsMobile:      false,
+	})
+	if err != nil {
+		t.Fatalf("CreateRecharge: %v", err)
+	}
+	if launch.Mode != "qrcode" || launch.QRCode == "" {
+		t.Fatalf("launch = %#v", launch)
+	}
+}
+
+func TestCreateRechargePrefersRedirectOnMobile(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/payment/orders", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"","data":{"pay_url":"https://pay.example.com/redirect","qr_code":"weixin://wxpay/bizpayurl?pr=test"}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	launch, err := c.CreateRecharge(context.Background(), &connector.Channel{
+		SiteURL: srv.URL,
+	}, &connector.AuthSession{AccessToken: "token"}, connector.RechargeRequest{
+		Amount:        12.5,
+		PaymentMethod: "wxpay",
+		IsMobile:      true,
+	})
+	if err != nil {
+		t.Fatalf("CreateRecharge: %v", err)
+	}
+	if launch.Mode != "redirect" || launch.PayURL != "https://pay.example.com/redirect" {
+		t.Fatalf("launch = %#v", launch)
+	}
+}
+
+func TestCreateRechargeUsesPaymentModeRedirect(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/payment/orders", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"","data":{"payment_mode":"redirect","pay_url":"https://pay.example.com/redirect","qr_code":"weixin://wxpay/bizpayurl?pr=test"}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	launch, err := c.CreateRecharge(context.Background(), &connector.Channel{
+		SiteURL: srv.URL,
+	}, &connector.AuthSession{AccessToken: "token"}, connector.RechargeRequest{
+		Amount:        12.5,
+		PaymentMethod: "wxpay",
+		IsMobile:      false,
+	})
+	if err != nil {
+		t.Fatalf("CreateRecharge: %v", err)
+	}
+	if launch.Mode != "redirect" || launch.PayURL != "https://pay.example.com/redirect" {
+		t.Fatalf("launch = %#v", launch)
+	}
+}
+
+func TestCreateRechargeUsesPaymentModeQRCode(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/payment/orders", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"","data":{"payment_mode":"native","pay_url":"https://pay.example.com/redirect","qr_code":"weixin://wxpay/bizpayurl?pr=test"}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	launch, err := c.CreateRecharge(context.Background(), &connector.Channel{
+		SiteURL: srv.URL,
+	}, &connector.AuthSession{AccessToken: "token"}, connector.RechargeRequest{
+		Amount:        12.5,
+		PaymentMethod: "wxpay",
+		IsMobile:      true,
+	})
+	if err != nil {
+		t.Fatalf("CreateRecharge: %v", err)
+	}
+	if launch.Mode != "qrcode" || launch.QRCode == "" {
+		t.Fatalf("launch = %#v", launch)
+	}
+}
+
+func TestCreateRechargeRejectsComplexFlow(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/payment/orders", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"","data":{"result_type":"oauth_required","oauth":{"authorize_url":"/api/v1/auth/oauth/wechat/payment/start"}}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	_, err := c.CreateRecharge(context.Background(), &connector.Channel{
+		SiteURL: srv.URL,
+	}, &connector.AuthSession{AccessToken: "token"}, connector.RechargeRequest{
+		Amount:        12.5,
+		PaymentMethod: "wxpay",
+	})
+	if err == nil || !strings.Contains(err.Error(), "暂不支持") {
+		t.Fatalf("err = %v, want unsupported error", err)
+	}
+}
+
+func TestListAPIKeys(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/groups/available", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"success","data":[{"id":3,"name":"pro","description":"专业组","rate_multiplier":1.2}]}`))
+	})
+	mux.HandleFunc("/api/v1/groups/rates", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"success","data":{"3":1.5}}`))
+	})
+	mux.HandleFunc("/api/v1/keys", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("page"); got != "2" {
+			t.Fatalf("page = %q, want 2", got)
+		}
+		if got := r.URL.Query().Get("page_size"); got != "10" {
+			t.Fatalf("page_size = %q, want 10", got)
+		}
+		if got := r.URL.Query().Get("search"); got != "main" {
+			t.Fatalf("search = %q, want main", got)
+		}
+		_, _ = w.Write([]byte(`{"code":0,"message":"success","data":{"items":[{"id":8,"key":"sk-full","name":"main","group_id":3,"status":"active","ip_whitelist":["1.1.1.1"],"ip_blacklist":[],"quota":10,"quota_used":2,"rate_limit_5h":1,"usage_5h":0.5}],"total":1,"page":2,"page_size":10,"pages":1}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	page, err := c.ListAPIKeys(context.Background(), &connector.Channel{SiteURL: srv.URL}, &connector.AuthSession{AccessToken: "token"}, connector.APIKeyQuery{
+		Page:     2,
+		PageSize: 10,
+		Search:   "main",
+	})
+	if err != nil {
+		t.Fatalf("ListAPIKeys: %v", err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Key != "sk-full" || page.Items[0].GroupID == nil || *page.Items[0].GroupID != 3 || page.Items[0].GroupName != "pro" || page.Items[0].GroupRatio != 1.5 {
+		t.Fatalf("page = %#v", page)
+	}
+}
+
+func TestListAPIKeyGroups(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/groups/available", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"success","data":[{"id":3,"name":"pro","description":"专业组","rate_multiplier":1.2}]}`))
+	})
+	mux.HandleFunc("/api/v1/groups/rates", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":0,"message":"success","data":{"3":1.5}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	groups, err := c.ListAPIKeyGroups(context.Background(), &connector.Channel{SiteURL: srv.URL}, &connector.AuthSession{AccessToken: "token"})
+	if err != nil {
+		t.Fatalf("ListAPIKeyGroups: %v", err)
+	}
+	if len(groups) != 1 || groups[0].ID == nil || *groups[0].ID != 3 || groups[0].Name != "pro" || groups[0].Ratio != 1.5 {
+		t.Fatalf("groups = %#v", groups)
+	}
+}
+
+func TestCreateUpdateDeleteRevealAPIKey(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/keys", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			t.Fatalf("method = %s, want POST", r.Method)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode create: %v", err)
+		}
+		if body["name"] != "main" || body["custom_key"] != "sk-custom" {
+			t.Fatalf("create body = %#v", body)
+		}
+		_, _ = w.Write([]byte(`{"code":0,"message":"success","data":{"id":8,"key":"sk-custom","name":"main","status":"active"}}`))
+	})
+	mux.HandleFunc("/api/v1/keys/8", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPut:
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatalf("decode update: %v", err)
+			}
+			if body["status"] != "inactive" {
+				t.Fatalf("update body = %#v", body)
+			}
+			_, _ = w.Write([]byte(`{"code":0,"message":"success","data":{"id":8,"key":"sk-custom","name":"main","status":"disabled"}}`))
+		case http.MethodDelete:
+			_, _ = w.Write([]byte(`{"code":0,"message":"success","data":{"message":"ok"}}`))
+		case http.MethodGet:
+			_, _ = w.Write([]byte(`{"code":0,"message":"success","data":{"id":8,"key":"sk-custom","name":"main","status":"active"}}`))
+		default:
+			t.Fatalf("unexpected method %s", r.Method)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	session := &connector.AuthSession{AccessToken: "token"}
+	created, err := c.CreateAPIKey(context.Background(), &connector.Channel{SiteURL: srv.URL}, session, connector.APIKeyCreateRequest{
+		Name:      "main",
+		CustomKey: "sk-custom",
+	})
+	if err != nil {
+		t.Fatalf("CreateAPIKey: %v", err)
+	}
+	if created.Key != "sk-custom" {
+		t.Fatalf("created = %#v", created)
+	}
+	updated, err := c.UpdateAPIKey(context.Background(), &connector.Channel{SiteURL: srv.URL}, session, 8, connector.APIKeyUpdateRequest{
+		Status: strPtr("disabled"),
+	})
+	if err != nil {
+		t.Fatalf("UpdateAPIKey: %v", err)
+	}
+	if updated.Status != "disabled" {
+		t.Fatalf("updated status = %q", updated.Status)
+	}
+	if err := c.DeleteAPIKey(context.Background(), &connector.Channel{SiteURL: srv.URL}, session, 8); err != nil {
+		t.Fatalf("DeleteAPIKey: %v", err)
+	}
+	key, err := c.RevealAPIKey(context.Background(), &connector.Channel{SiteURL: srv.URL}, session, 8)
+	if err != nil {
+		t.Fatalf("RevealAPIKey: %v", err)
+	}
+	if key != "sk-custom" {
+		t.Fatalf("key = %q", key)
+	}
+}
+
+func strPtr(v string) *string {
+	return &v
+}

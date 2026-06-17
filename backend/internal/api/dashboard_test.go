@@ -1,0 +1,298 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/worryzyy/upstream-hub/internal/progress"
+	"github.com/worryzyy/upstream-hub/internal/storage"
+	"gorm.io/gorm"
+)
+
+func openTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := storage.Open(storage.DBConfig{
+		Driver: storage.DBDriverSQLite,
+		Path:   filepath.Join(t.TempDir(), "api-test.db"),
+	})
+	if err != nil {
+		t.Fatalf("open test db: %v", err)
+	}
+	if err := storage.AutoMigrate(db); err != nil {
+		t.Fatalf("auto migrate: %v", err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("db handle: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	return db
+}
+
+func TestDashboardSummaryIncludesCosts(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	db := openTestDB(t)
+	channels := storage.NewChannels(db)
+	notifies := storage.NewNotifications(db)
+	rates := storage.NewRates(db)
+
+	balance1 := 20.0
+	today1 := 1.25
+	total1 := 10.5
+	if err := channels.Create(&storage.Channel{
+		Name:           "a",
+		Type:           storage.ChannelTypeNewAPI,
+		SiteURL:        "https://a.example.com",
+		Username:       "u1",
+		PasswordCipher: "x",
+		MonitorEnabled: true,
+		LastBalance:    &balance1,
+		TodayCost:      &today1,
+		TotalCost:      &total1,
+	}); err != nil {
+		t.Fatalf("create channel1: %v", err)
+	}
+
+	balance2 := 15.0
+	today2 := 2.75
+	total2 := 30.0
+	if err := channels.Create(&storage.Channel{
+		Name:           "b",
+		Type:           storage.ChannelTypeSub2API,
+		SiteURL:        "https://b.example.com",
+		Username:       "u2",
+		PasswordCipher: "y",
+		MonitorEnabled: true,
+		LastBalance:    &balance2,
+		TodayCost:      &today2,
+		TotalCost:      &total2,
+	}); err != nil {
+		t.Fatalf("create channel2: %v", err)
+	}
+
+	r := gin.New()
+	api := r.Group("/api")
+	registerDashboard(api, &Deps{
+		Channels: channels,
+		Notifies: notifies,
+		Rates:    rates,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/dashboard/summary", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		Data struct {
+			TodayTotalCost float64 `json:"today_total_cost"`
+			TotalCost      float64 `json:"total_cost"`
+			Channels       []struct {
+				TodayCost float64 `json:"today_cost"`
+				TotalCost float64 `json:"total_cost"`
+			} `json:"channels"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if resp.Data.TodayTotalCost != 4.0 {
+		t.Fatalf("today total cost = %v, want 4", resp.Data.TodayTotalCost)
+	}
+	if resp.Data.TotalCost != 40.5 {
+		t.Fatalf("total cost = %v, want 40.5", resp.Data.TotalCost)
+	}
+	if len(resp.Data.Channels) != 2 {
+		t.Fatalf("channels len = %d, want 2", len(resp.Data.Channels))
+	}
+}
+
+func TestDashboardCostTrend(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	db := openTestDB(t)
+	channels := storage.NewChannels(db)
+	notifies := storage.NewNotifications(db)
+	rates := storage.NewRates(db)
+
+	if err := channels.Create(&storage.Channel{
+		Name:           "a",
+		Type:           storage.ChannelTypeNewAPI,
+		SiteURL:        "https://a.example.com",
+		Username:       "u1",
+		PasswordCipher: "x",
+		MonitorEnabled: true,
+	}); err != nil {
+		t.Fatalf("create channel1: %v", err)
+	}
+	if err := channels.Create(&storage.Channel{
+		Name:           "b",
+		Type:           storage.ChannelTypeSub2API,
+		SiteURL:        "https://b.example.com",
+		Username:       "u2",
+		PasswordCipher: "y",
+		MonitorEnabled: true,
+	}); err != nil {
+		t.Fatalf("create channel2: %v", err)
+	}
+
+	now := time.Now()
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	day1 := day0.AddDate(0, 0, -1)
+	if err := rates.AppendCost(&storage.CostSnapshot{ChannelID: 1, TodayCost: 1.2, SampledAt: day1.Add(10 * time.Hour)}); err != nil {
+		t.Fatalf("append cost1: %v", err)
+	}
+	if err := rates.AppendCost(&storage.CostSnapshot{ChannelID: 1, TodayCost: 2.2, SampledAt: day1.Add(22 * time.Hour)}); err != nil {
+		t.Fatalf("append cost2: %v", err)
+	}
+	if err := rates.AppendCost(&storage.CostSnapshot{ChannelID: 2, TodayCost: 0.8, SampledAt: day1.Add(20 * time.Hour)}); err != nil {
+		t.Fatalf("append cost3: %v", err)
+	}
+	if err := rates.AppendCost(&storage.CostSnapshot{ChannelID: 2, TodayCost: 3.5, SampledAt: day0.Add(9 * time.Hour)}); err != nil {
+		t.Fatalf("append cost4: %v", err)
+	}
+
+	r := gin.New()
+	api := r.Group("/api")
+	registerDashboard(api, &Deps{
+		Channels: channels,
+		Notifies: notifies,
+		Rates:    rates,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/dashboard/cost-trend?days=2", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		Data []struct {
+			Day  string  `json:"day"`
+			Cost float64 `json:"cost"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(resp.Data) != 2 {
+		t.Fatalf("trend len = %d, want 2", len(resp.Data))
+	}
+	if resp.Data[0].Cost != 3.0 {
+		t.Fatalf("day1 cost = %v, want 3.0", resp.Data[0].Cost)
+	}
+	if resp.Data[1].Cost != 3.5 {
+		t.Fatalf("day0 cost = %v, want 3.5", resp.Data[1].Cost)
+	}
+}
+
+func TestSyncAllChannelsEmitsChannelMetadata(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	db := openTestDB(t)
+	channels := storage.NewChannels(db)
+	rates := storage.NewRates(db)
+	notifies := storage.NewNotifications(db)
+
+	if err := channels.Create(&storage.Channel{
+		Name:           "a",
+		Type:           storage.ChannelTypeNewAPI,
+		SiteURL:        "https://a.example.com",
+		Username:       "u1",
+		PasswordCipher: "x",
+		MonitorEnabled: true,
+	}); err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+
+	r := gin.New()
+	api := r.Group("/api")
+	registerChannels(api, &Deps{
+		Channels: channels,
+		Rates:    rates,
+		Notifies: notifies,
+		Monitor:  &stubMonitor{},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/channels/sync-all", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content-type = %q", ct)
+	}
+	if body := rec.Body.String(); body == "" {
+		t.Fatal("expected sse body")
+	}
+	first := findFirstJSONBody(rec.Body.String())
+	if !json.Valid([]byte(first)) {
+		t.Fatal("invalid sse payload")
+	}
+	var ev struct {
+		Stage     string `json:"stage"`
+		ChannelID uint   `json:"channel_id"`
+		Index     int    `json:"index"`
+		Total     int    `json:"total"`
+	}
+	if err := json.Unmarshal([]byte(first), &ev); err != nil {
+		t.Fatalf("decode sse payload: %v", err)
+	}
+	if ev.ChannelID != 1 || ev.Index != 1 || ev.Total != 1 {
+		t.Fatalf("metadata mismatch: %#v", ev)
+	}
+}
+
+type stubMonitor struct{}
+
+
+func (s *stubMonitor) RefreshBalance(ctx context.Context, c *storage.Channel) error {
+	progress.OK(ctx, progress.StageBalance, "ok")
+	return nil
+}
+
+func (s *stubMonitor) RefreshRates(ctx context.Context, c *storage.Channel) error {
+	return nil
+}
+
+func findFirstJSONBody(s string) string {
+	start := -1
+	for i := 0; i < len(s); i++ {
+		if s[i] == '{' {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		return ""
+	}
+	end := start
+	depth := 0
+	for i := start; i < len(s); i++ {
+		switch s[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				end = i + 1
+				return s[start:end]
+			}
+		}
+	}
+	return ""
+}

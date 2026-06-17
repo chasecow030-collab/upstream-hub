@@ -24,7 +24,7 @@
 
 ### Docker Compose
 
-推荐用 Docker Compose 部署：
+默认用 SQLite 单文件部署，推荐直接用 Docker Compose：
 
 ```bash
 cp .env.example .env
@@ -34,7 +34,6 @@ cp .env.example .env
 
 ```env
 APP_SECRET=请替换为 32 字节以上随机字符串
-POSTGRES_PASSWORD=请替换为数据库密码
 ```
 
 公网访问建议同时开启后台登录：
@@ -51,6 +50,8 @@ ADMIN_PASSWORD=请替换为强密码
 docker compose up -d
 ```
 
+默认数据文件在容器内 `/data/upstream-hub.db`，由 compose 的 `upstreamhub-data` volume 持久化。
+
 启动后访问：
 
 ```text
@@ -61,6 +62,22 @@ http://localhost:8080
 
 ```env
 UPSTREAMHUB_IMAGE_TAG=v0.1.0
+```
+
+### MySQL（可选）
+
+如果你不想用默认的 SQLite，可以叠加 MySQL 覆盖文件：
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.mysql.yml up -d
+```
+
+这时需要在 `.env` 里至少设置：
+
+```env
+APP_SECRET=请替换为 32 字节以上随机字符串
+MYSQL_PASSWORD=请替换为数据库密码
+MYSQL_ROOT_PASSWORD=请替换为 root 密码
 ```
 
 ## 通知渠道配置

@@ -4,34 +4,56 @@
 package api
 
 import (
+	"context"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/worryzyy/upstream-hub/internal/auth"
 	"github.com/worryzyy/upstream-hub/internal/channel"
+	"github.com/worryzyy/upstream-hub/internal/connector"
 	"github.com/worryzyy/upstream-hub/internal/crypto"
-	"github.com/worryzyy/upstream-hub/internal/monitor"
 	"github.com/worryzyy/upstream-hub/internal/notify"
+	"github.com/worryzyy/upstream-hub/internal/runtimeconfig"
 	"github.com/worryzyy/upstream-hub/internal/storage"
 	"gorm.io/gorm"
 )
+
+type monitorService interface {
+	RefreshBalance(ctx context.Context, c *storage.Channel) error
+	RefreshRates(ctx context.Context, c *storage.Channel) error
+}
+
+type channelService interface {
+	Create(in channel.CreateInput) (*storage.Channel, error)
+	Update(id uint, in channel.UpdateInput) (*storage.Channel, error)
+	Delete(id uint) error
+	TestLogin(ctx context.Context, channelID uint) error
+	RedeemCode(ctx context.Context, channelID uint, code string) (*connector.RedeemResult, error)
+	GetRechargeInfo(ctx context.Context, channelID uint) (*connector.RechargeInfo, error)
+	CreateRecharge(ctx context.Context, channelID uint, req connector.RechargeRequest) (*connector.RechargeLaunch, error)
+	ListAPIKeys(ctx context.Context, channelID uint, query connector.APIKeyQuery) (*connector.APIKeyPage, error)
+	ListAPIKeyGroups(ctx context.Context, channelID uint) ([]connector.APIKeyGroup, error)
+	CreateAPIKey(ctx context.Context, channelID uint, req connector.APIKeyCreateRequest) (*connector.APIKey, error)
+	UpdateAPIKey(ctx context.Context, channelID uint, keyID int64, req connector.APIKeyUpdateRequest) (*connector.APIKey, error)
+	DeleteAPIKey(ctx context.Context, channelID uint, keyID int64) error
+	RevealAPIKey(ctx context.Context, channelID uint, keyID int64) (string, error)
+}
 
 // Deps 把所有 handler 需要的依赖打包传入。
 type Deps struct {
 	DB         *gorm.DB
 	Cipher     *crypto.Cipher
-	Auth       *auth.Service
+	Runtime    *runtimeconfig.Manager
 	Channels   *storage.Channels
 	Sessions   *storage.AuthSessions
 	Captchas   *storage.Captchas
 	Notifies   *storage.Notifications
 	Rates      *storage.Rates
 	MonLogs    *storage.MonitorLogs
-	ChannelSvc *channel.Service
-	Monitor    *monitor.Service
+	ChannelSvc channelService
+	Monitor    monitorService
 	Dispatcher *notify.Dispatcher
 	Log        *slog.Logger
 
@@ -55,8 +77,8 @@ func Register(r *gin.Engine, d *Deps) {
 	})
 
 	api := r.Group("/api")
-	if d.Auth != nil {
-		api.Use(d.Auth.Middleware())
+	if d.Runtime != nil {
+		api.Use(d.Runtime.AuthMiddleware())
 	}
 	{
 		api.GET("/version", func(c *gin.Context) {
@@ -70,6 +92,7 @@ func Register(r *gin.Engine, d *Deps) {
 		registerRates(api, d)
 		registerMonitorLogs(api, d)
 		registerDashboard(api, d)
+		registerSettings(api, d)
 	}
 
 	if d.Frontend != nil {

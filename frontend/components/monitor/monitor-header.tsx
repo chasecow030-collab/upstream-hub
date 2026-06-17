@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
+import { useNavigate } from "react-router-dom"
 import { useTheme } from "next-themes"
-import { Activity, Github, LogOut, RefreshCw, Sun, Moon } from "lucide-react"
+import { Activity, Github, Home, LogOut, RefreshCw, Sun, Moon, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -14,6 +15,7 @@ import { useChannels } from "@/lib/queries"
 import { relativeTime } from "@/lib/format"
 
 export function MonitorHeader() {
+  const navigate = useNavigate()
   const { theme, setTheme } = useTheme()
   const { username, authDisabled, logout } = useAuth()
   const refresh = useTriggerRefresh()
@@ -103,7 +105,41 @@ export function MonitorHeader() {
             {"刷新"}
           </Button>
 
-          {/* GitHub repo link */}
+          <Tooltip delayDuration={200}>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => navigate("/")}
+                className="size-8 border-border bg-background text-foreground hover:bg-muted"
+                aria-label="主页"
+              >
+                <Home className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-xs">
+              {"主页"}
+            </TooltipContent>
+          </Tooltip>
+
+          {/* settings */}
+          <Tooltip delayDuration={200}>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => navigate("/settings")}
+                className="size-8 border-border bg-background text-foreground hover:bg-muted"
+                aria-label="系统设置"
+              >
+                <Settings className="size-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-xs">
+              {"系统设置"}
+            </TooltipContent>
+          </Tooltip>
+
           <Tooltip delayDuration={200}>
             <TooltipTrigger asChild>
               <Button

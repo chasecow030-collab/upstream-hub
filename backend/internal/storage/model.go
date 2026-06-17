@@ -53,6 +53,8 @@ type Channel struct {
 	// 最近一次采集结果（聚合视图，便于列表页直接展示）
 	LastBalance   *float64   `json:"last_balance,omitempty"`
 	LastBalanceAt *time.Time `json:"last_balance_at,omitempty"`
+	TodayCost     *float64   `json:"today_cost,omitempty"`
+	TotalCost     *float64   `json:"total_cost,omitempty"`
 	LastError     string     `gorm:"type:text" json:"last_error,omitempty"`
 
 	CreatedAt time.Time      `json:"created_at"`
@@ -143,16 +145,27 @@ type BalanceSnapshot struct {
 
 func (BalanceSnapshot) TableName() string { return "balance_snapshots" }
 
+// CostSnapshot 周期性消费采样，用于图表展示。
+type CostSnapshot struct {
+	ID        uint      `gorm:"primaryKey" json:"id"`
+	ChannelID uint      `gorm:"not null;index" json:"channel_id"`
+	TodayCost float64   `gorm:"not null" json:"today_cost"`
+	SampledAt time.Time `gorm:"not null;index" json:"sampled_at"`
+}
+
+func (CostSnapshot) TableName() string { return "cost_snapshots" }
+
 // NotificationChannelType 通知渠道类型。第一版至少 telegram，其它预留。
 type NotificationChannelType string
 
 const (
-	NotifyTelegram NotificationChannelType = "telegram"
-	NotifyWebhook  NotificationChannelType = "webhook"
-	NotifyEmail    NotificationChannelType = "email"
-	NotifyWecom    NotificationChannelType = "wecom"
-	NotifyDingTalk NotificationChannelType = "dingtalk"
-	NotifyFeishu   NotificationChannelType = "feishu"
+	NotifyTelegram    NotificationChannelType = "telegram"
+	NotifyWebhook     NotificationChannelType = "webhook"
+	NotifyEmail       NotificationChannelType = "email"
+	NotifyWecom       NotificationChannelType = "wecom"
+	NotifyDingTalk    NotificationChannelType = "dingtalk"
+	NotifyFeishu      NotificationChannelType = "feishu"
+	NotifyServerChan3 NotificationChannelType = "serverchan3"
 )
 
 // NotificationChannel 通知渠道配置。ConfigCipher 加密保存 JSON 配置（含 token / webhook url / 密码等）。
@@ -164,7 +177,7 @@ type NotificationChannel struct {
 	Name          string                  `gorm:"size:128;not null;uniqueIndex" json:"name"`
 	Type          NotificationChannelType `gorm:"size:32;not null;index" json:"type"`
 	ConfigCipher  string                  `gorm:"type:text;not null" json:"-"`
-	Subscriptions string                  `gorm:"type:text;not null;default:'[]'" json:"subscriptions"`
+	Subscriptions string                  `gorm:"size:4096;not null;default:'[]'" json:"subscriptions"`
 	Enabled       bool                    `gorm:"default:true" json:"enabled"`
 	CreatedAt     time.Time               `json:"created_at"`
 	UpdatedAt     time.Time               `json:"updated_at"`

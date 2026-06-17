@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Notifications struct{ db *gorm.DB }
@@ -36,7 +37,9 @@ func (r *Notifications) FindChannel(id uint) (*NotificationChannel, error) {
 
 func (r *Notifications) CreateChannel(c *NotificationChannel) error { return r.db.Create(c).Error }
 func (r *Notifications) UpdateChannel(c *NotificationChannel) error { return r.db.Save(c).Error }
-func (r *Notifications) DeleteChannel(id uint) error                { return r.db.Delete(&NotificationChannel{}, id).Error }
+func (r *Notifications) DeleteChannel(id uint) error {
+	return r.db.Delete(&NotificationChannel{}, id).Error
+}
 
 func (r *Notifications) AppendLog(l *NotificationLog) error {
 	if l.SentAt.IsZero() {
@@ -69,8 +72,7 @@ func (r *Notifications) DeleteLogsBefore(cutoff time.Time) (int64, error) {
 //   - 存在但 last_sent_at < now - cooldown → 更新成 now，返回 true
 //   - 存在且仍在冷却窗口 → 不动，返回 false（跳过发送）
 //
-// 使用 PostgreSQL 的 INSERT ... ON CONFLICT DO UPDATE ... WHERE 一句 SQL 完成，
-// 避免并发扫描下"两个 goroutine 同时认为 cooldown 已过、都发出去"的竞态。
+// 通过"先更新过期记录，再插入新记录"完成原子占用，避免并发扫描下重复发送。
 //
 // cooldown <= 0 时直接返回 true 不写表。
 func (r *Notifications) TryClaimCooldown(channelID uint, event NotificationEvent, cooldown time.Duration) (bool, error) {
@@ -80,21 +82,25 @@ func (r *Notifications) TryClaimCooldown(channelID uint, event NotificationEvent
 	now := time.Now()
 	threshold := now.Add(-cooldown)
 
-	// 关键 SQL：
-	//   INSERT 命中时（无记录） → 写入成功 → RowsAffected=1 → 应该发
-	//   UPDATE 命中时（cooldown 已过） → RowsAffected=1 → 应该发
-	//   ON CONFLICT 但 WHERE 不过 → RowsAffected=0 → 不发
-	//
-	// 注意：必须用 EXCLUDED 拿到 INSERT 试图写入的 last_sent_at，
-	// 否则更新成传入的 ? 而不是 EXCLUDED 的 now，会少一次参数绑定但语义一样；这里偏向显式。
-	res := r.db.Exec(`
-		INSERT INTO notification_cooldowns (channel_id, event, last_sent_at, updated_at)
-		VALUES (?, ?, ?, ?)
-		ON CONFLICT (channel_id, event) DO UPDATE
-		SET last_sent_at = EXCLUDED.last_sent_at,
-		    updated_at   = EXCLUDED.updated_at
-		WHERE notification_cooldowns.last_sent_at < ?
-	`, channelID, event, now, now, threshold)
+	res := r.db.Model(&NotificationCooldown{}).
+		Where("channel_id = ? AND event = ? AND last_sent_at < ?", channelID, event, threshold).
+		Updates(map[string]any{
+			"last_sent_at": now,
+			"updated_at":   now,
+		})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	if res.RowsAffected > 0 {
+		return true, nil
+	}
+
+	res = r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(&NotificationCooldown{
+		ChannelID:  channelID,
+		Event:      event,
+		LastSentAt: now,
+		UpdatedAt:  now,
+	})
 	if res.Error != nil {
 		return false, res.Error
 	}

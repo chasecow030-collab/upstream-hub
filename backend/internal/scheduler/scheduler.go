@@ -113,6 +113,13 @@ func (s *Scheduler) runRetention() {
 		} else if n > 0 {
 			s.log.Info("retention balance_snapshots deleted", "rows", n, "before", cutoff)
 		}
+
+		n, err = s.rates.DeleteCostSnapshotsBefore(cutoff)
+		if err != nil {
+			s.log.Warn("retention cost_snapshots failed", "err", err)
+		} else if n > 0 {
+			s.log.Info("retention cost_snapshots deleted", "rows", n, "before", cutoff)
+		}
 	}
 
 	if r.NotificationLogsDays > 0 {

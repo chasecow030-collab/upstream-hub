@@ -22,7 +22,8 @@ type loginInput struct {
 
 func login(c *gin.Context, d *Deps) {
 	// 鉴权关闭：任何登录请求都直接成功；前端在 /auth/me 已经知道无需登录。
-	if d.Auth == nil {
+	authSvc := d.Runtime.CurrentAuth()
+	if authSvc == nil {
 		c.JSON(http.StatusOK, gin.H{
 			"data": gin.H{
 				"auth_disabled": true,
@@ -36,7 +37,7 @@ func login(c *gin.Context, d *Deps) {
 		fail(c, http.StatusBadRequest, err)
 		return
 	}
-	token, exp, err := d.Auth.Login(in.Username, in.Password)
+	token, exp, err := authSvc.Login(in.Username, in.Password)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
 		return
@@ -45,7 +46,7 @@ func login(c *gin.Context, d *Deps) {
 		"data": gin.H{
 			"token":      token,
 			"expires_at": exp.Unix(),
-			"username":   d.Auth.Username(),
+			"username":   authSvc.Username(),
 		},
 	})
 }
@@ -56,7 +57,7 @@ func login(c *gin.Context, d *Deps) {
 //   - 鉴权开启但未带 token → 中间件已经在前面 401 拦截，根本走不到这里
 //   - 鉴权开启 + 有效 token → 返回 username
 func whoami(c *gin.Context, d *Deps) {
-	if d.Auth == nil {
+	if d.Runtime.CurrentAuth() == nil {
 		c.JSON(http.StatusOK, gin.H{
 			"data": gin.H{
 				"auth_disabled": true,

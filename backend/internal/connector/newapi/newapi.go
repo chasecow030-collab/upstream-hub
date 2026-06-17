@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -26,7 +28,7 @@ type Client struct {
 
 func New() *Client {
 	c := resty.New().
-		SetTimeout(30 * time.Second).
+		SetTimeout(30*time.Second).
 		SetHeader("User-Agent", "upstream-hub/0.1").
 		SetHeader("Accept", "application/json")
 	return &Client{http: c}
@@ -145,8 +147,55 @@ func (c *Client) GetBalance(ctx context.Context, ch *connector.Channel, session 
 		return nil, fmt.Errorf("newapi self decode: %w", err)
 	}
 	return &connector.BalanceResult{
-		Balance:   self.Quota / status.QuotaPerUnit,
+		Balance:   c.quotaToUSD(self.Quota, status.QuotaPerUnit),
 		SampledAt: time.Now(),
+	}, nil
+}
+
+func (c *Client) GetCosts(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) (*connector.CostResult, error) {
+	site := strings.TrimRight(ch.SiteURL, "/")
+	statusBody, err := c.getJSON(ctx, site+"/api/status", nil)
+	if err != nil {
+		return nil, fmt.Errorf("newapi status: %w", err)
+	}
+	var status struct {
+		QuotaPerUnit float64 `json:"quota_per_unit"`
+	}
+	if err := json.Unmarshal(statusBody, &status); err != nil {
+		return nil, fmt.Errorf("newapi status decode: %w", err)
+	}
+	if status.QuotaPerUnit <= 0 {
+		status.QuotaPerUnit = 500000
+	}
+
+	now := time.Now()
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
+	end := now.Unix()
+	logBody, err := c.getJSON(ctx, site+"/api/log/self/stat?type=0&token_name=&model_name=&start_timestamp="+strconv.FormatInt(start, 10)+"&end_timestamp="+strconv.FormatInt(end, 10)+"&group=", session)
+	if err != nil {
+		return nil, fmt.Errorf("newapi self stat: %w", err)
+	}
+	var todayStat struct {
+		Quota float64 `json:"quota"`
+	}
+	if err := json.Unmarshal(logBody, &todayStat); err != nil {
+		return nil, fmt.Errorf("newapi self stat decode: %w", err)
+	}
+
+	usageBody, err := c.getJSON(ctx, site+"/api/user/self", session)
+	if err != nil {
+		return nil, fmt.Errorf("newapi self total: %w", err)
+	}
+	var usage struct {
+		UsedQuota float64 `json:"used_quota"`
+	}
+	if err := json.Unmarshal(usageBody, &usage); err != nil {
+		return nil, fmt.Errorf("newapi self total decode: %w", err)
+	}
+
+	return &connector.CostResult{
+		TodayCost: c.quotaToUSD(todayStat.Quota, status.QuotaPerUnit),
+		TotalCost: c.quotaToUSD(usage.UsedQuota, status.QuotaPerUnit),
 	}, nil
 }
 
@@ -179,7 +228,441 @@ func (c *Client) GetRates(ctx context.Context, ch *connector.Channel, session *c
 	return out, nil
 }
 
+func (c *Client) RedeemCode(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, code string) (*connector.RedeemResult, error) {
+	site := strings.TrimRight(ch.SiteURL, "/")
+	statusBody, err := c.getJSON(ctx, site+"/api/status", nil)
+	if err != nil {
+		return nil, fmt.Errorf("newapi status: %w", err)
+	}
+	var status struct {
+		QuotaPerUnit float64 `json:"quota_per_unit"`
+	}
+	if err := json.Unmarshal(statusBody, &status); err != nil {
+		return nil, fmt.Errorf("newapi status decode: %w", err)
+	}
+	if status.QuotaPerUnit <= 0 {
+		status.QuotaPerUnit = 500000
+	}
+
+	resp, err := c.http.R().
+		SetContext(ctx).
+		SetHeader("Content-Type", "application/json").
+		SetHeader("Cookie", session.Cookie).
+		SetHeader("New-Api-User", session.UserID).
+		SetBody(map[string]string{"key": code}).
+		Post(site + "/api/user/topup")
+	if err != nil {
+		return nil, fmt.Errorf("newapi redeem http: %w", err)
+	}
+	if resp.IsError() {
+		return nil, fmt.Errorf("newapi redeem: %w", connector.HTTPStatusError(resp.StatusCode(), resp.Body()))
+	}
+	var wrapped newapiResp
+	if err := json.Unmarshal(resp.Body(), &wrapped); err != nil {
+		return nil, fmt.Errorf("newapi redeem decode: %w", err)
+	}
+	if !wrapped.Success {
+		return nil, fmt.Errorf("newapi redeem: %s", wrapped.Message)
+	}
+
+	var quota float64
+	if err := json.Unmarshal(wrapped.Data, &quota); err != nil {
+		return nil, fmt.Errorf("newapi redeem data: %w", err)
+	}
+	return &connector.RedeemResult{
+		Message: "兑换成功",
+		Type:    "balance",
+		Value:   quota / status.QuotaPerUnit,
+	}, nil
+}
+
+func (c *Client) GetRechargeInfo(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) (*connector.RechargeInfo, error) {
+	body, err := c.getJSON(ctx, strings.TrimRight(ch.SiteURL, "/")+"/api/user/topup/info", session)
+	if err != nil {
+		return nil, fmt.Errorf("newapi topup info: %w", err)
+	}
+	var raw struct {
+		PayMethods    json.RawMessage `json:"pay_methods"`
+		MinTopup      float64         `json:"min_topup"`
+		AmountOptions json.RawMessage `json:"amount_options"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("newapi topup info decode: %w", err)
+	}
+	payMethods, err := parseNewAPIPayMethods(raw.PayMethods)
+	if err != nil {
+		return nil, fmt.Errorf("newapi topup methods decode: %w", err)
+	}
+	amountOptions, err := parseNewAPIAmountOptions(raw.AmountOptions)
+	if err != nil {
+		return nil, fmt.Errorf("newapi amount options decode: %w", err)
+	}
+	methods := make([]connector.RechargeMethod, 0, len(payMethods))
+	for _, m := range payMethods {
+		t := strings.TrimSpace(m.Type)
+		if t != "alipay" && t != "wxpay" {
+			continue
+		}
+		minAmount := raw.MinTopup
+		if parsed, err := strconv.ParseFloat(strings.TrimSpace(m.MinTopup), 64); err == nil && parsed > 0 {
+			minAmount = parsed
+		}
+		methods = append(methods, connector.RechargeMethod{
+			Type:      t,
+			Name:      strings.TrimSpace(m.Name),
+			MinAmount: minAmount,
+		})
+	}
+	if len(methods) == 0 {
+		return nil, errors.New("上游未配置可用的支付宝/微信支付方式")
+	}
+	if raw.MinTopup <= 0 {
+		raw.MinTopup = methods[0].MinAmount
+	}
+	if raw.MinTopup <= 0 {
+		raw.MinTopup = 1
+	}
+	if len(amountOptions) == 0 && raw.MinTopup > 0 {
+		amountOptions = []float64{raw.MinTopup}
+	}
+	return &connector.RechargeInfo{
+		AmountLabel:   "充值数量",
+		AmountStep:    1,
+		MinAmount:     raw.MinTopup,
+		PresetAmounts: amountOptions,
+		Methods:       methods,
+	}, nil
+}
+
+func (c *Client) CreateRecharge(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, req connector.RechargeRequest) (*connector.RechargeLaunch, error) {
+	if req.PaymentMethod != "alipay" && req.PaymentMethod != "wxpay" {
+		return nil, errors.New("newapi 仅支持 alipay 或 wxpay")
+	}
+	if req.Amount <= 0 || math.Trunc(req.Amount) != req.Amount {
+		return nil, errors.New("newapi 充值数量必须是正整数")
+	}
+	resp, err := c.http.R().
+		SetContext(ctx).
+		SetHeader("Content-Type", "application/json").
+		SetHeader("Cookie", session.Cookie).
+		SetHeader("New-Api-User", session.UserID).
+		SetBody(map[string]any{
+			"amount":         int64(req.Amount),
+			"payment_method": req.PaymentMethod,
+		}).
+		Post(strings.TrimRight(ch.SiteURL, "/") + "/api/user/pay")
+	if err != nil {
+		return nil, fmt.Errorf("newapi create recharge http: %w", err)
+	}
+	if resp.IsError() {
+		return nil, fmt.Errorf("newapi create recharge: %w", connector.HTTPStatusError(resp.StatusCode(), resp.Body()))
+	}
+	var wrapped struct {
+		Success bool            `json:"success"`
+		Message string          `json:"message"`
+		Data    json.RawMessage `json:"data"`
+		URL     string          `json:"url"`
+	}
+	if err := json.Unmarshal(resp.Body(), &wrapped); err != nil {
+		return nil, fmt.Errorf("newapi create recharge decode: %w", err)
+	}
+	if !wrapped.Success && !strings.EqualFold(strings.TrimSpace(wrapped.Message), "success") {
+		msg := newAPIStringFromRaw(wrapped.Data)
+		if msg == "" || strings.EqualFold(msg, "null") {
+			msg = strings.TrimSpace(wrapped.Message)
+		}
+		if msg == "" {
+			msg = "newapi 发起支付失败"
+		}
+		return nil, errors.New(msg)
+	}
+	fields := map[string]string{}
+	if len(wrapped.Data) > 0 && string(wrapped.Data) != "null" {
+		var rawFields map[string]any
+		if err := json.Unmarshal(wrapped.Data, &rawFields); err != nil {
+			return nil, fmt.Errorf("newapi create recharge data: %w", err)
+		}
+		for k, v := range rawFields {
+			fields[k] = fmt.Sprint(v)
+		}
+	}
+	action := strings.TrimSpace(wrapped.URL)
+	if action == "" || len(fields) == 0 {
+		return nil, errors.New("newapi 返回的支付表单信息不完整")
+	}
+	return &connector.RechargeLaunch{
+		Mode:       "form",
+		FormAction: action,
+		FormFields: fields,
+	}, nil
+}
+
+func (c *Client) ListAPIKeys(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, query connector.APIKeyQuery) (*connector.APIKeyPage, error) {
+	page, pageSize := normalizeAPIKeyPage(query.Page, query.PageSize)
+	site := strings.TrimRight(ch.SiteURL, "/")
+	params := url.Values{}
+	params.Set("p", strconv.Itoa(page))
+	params.Set("page_size", strconv.Itoa(pageSize))
+	path := "/api/token/"
+	search := strings.TrimSpace(query.Search)
+	if search != "" {
+		path = "/api/token/search"
+		params.Set("keyword", search)
+		params.Set("token", search)
+	}
+	body, err := c.getJSON(ctx, site+path+"?"+params.Encode(), session)
+	if err != nil {
+		return nil, fmt.Errorf("newapi api keys: %w", err)
+	}
+	var raw struct {
+		Items    []newAPIToken `json:"items"`
+		Total    int64         `json:"total"`
+		Page     int           `json:"page"`
+		PageSize int           `json:"page_size"`
+		Pages    int           `json:"pages"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("newapi api keys decode: %w", err)
+	}
+	groups, _ := c.newAPIGroupMap(ctx, ch, session)
+	items := make([]connector.APIKey, 0, len(raw.Items))
+	for _, item := range raw.Items {
+		key := item.toConnector()
+		if g, ok := groups[key.Group]; ok {
+			key.GroupName = g.Name
+			key.GroupDescription = g.Description
+			key.GroupRatio = g.Ratio
+		}
+		items = append(items, key)
+	}
+	if raw.Page <= 0 {
+		raw.Page = page
+	}
+	if raw.PageSize <= 0 {
+		raw.PageSize = pageSize
+	}
+	if raw.Pages <= 0 {
+		raw.Pages = pagesFromTotal(raw.Total, raw.PageSize)
+	}
+	return &connector.APIKeyPage{
+		Items:    items,
+		Total:    raw.Total,
+		Page:     raw.Page,
+		PageSize: raw.PageSize,
+		Pages:    raw.Pages,
+	}, nil
+}
+
+func (c *Client) ListAPIKeyGroups(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) ([]connector.APIKeyGroup, error) {
+	groups, err := c.newAPIGroupMap(ctx, ch, session)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]connector.APIKeyGroup, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, g)
+	}
+	return out, nil
+}
+
+func (c *Client) CreateAPIKey(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, req connector.APIKeyCreateRequest) (*connector.APIKey, error) {
+	if strings.TrimSpace(req.Name) == "" {
+		return nil, errors.New("密钥名称不能为空")
+	}
+	body := buildNewAPICreateToken(req)
+	resp, err := c.http.R().
+		SetContext(ctx).
+		SetHeader("Content-Type", "application/json").
+		SetHeader("Cookie", session.Cookie).
+		SetHeader("New-Api-User", session.UserID).
+		SetBody(body).
+		Post(strings.TrimRight(ch.SiteURL, "/") + "/api/token/")
+	if err != nil {
+		return nil, fmt.Errorf("newapi create api key http: %w", err)
+	}
+	if resp.IsError() {
+		return nil, fmt.Errorf("newapi create api key: %w", connector.HTTPStatusError(resp.StatusCode(), resp.Body()))
+	}
+	if err := decodeNewAPIWrite(resp.Body(), "newapi create api key"); err != nil {
+		return nil, err
+	}
+	return &connector.APIKey{
+		Name:               req.Name,
+		Status:             "active",
+		Group:              req.Group,
+		Quota:              float64(valueOr(req.RemainQuota, 0)),
+		UnlimitedQuota:     valueOr(req.UnlimitedQuota, false),
+		ExpiredTime:        valueOr(req.ExpiredTime, int64(-1)),
+		ModelLimitsEnabled: valueOr(req.ModelLimitsEnabled, false),
+		ModelLimits:        req.ModelLimits,
+		AllowIPs:           req.AllowIPs,
+		CrossGroupRetry:    valueOr(req.CrossGroupRetry, false),
+	}, nil
+}
+
+func (c *Client) UpdateAPIKey(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, id int64, req connector.APIKeyUpdateRequest) (*connector.APIKey, error) {
+	if id <= 0 {
+		return nil, errors.New("密钥 ID 无效")
+	}
+	body := buildNewAPIUpdateToken(id, req)
+	resp, err := c.http.R().
+		SetContext(ctx).
+		SetHeader("Content-Type", "application/json").
+		SetHeader("Cookie", session.Cookie).
+		SetHeader("New-Api-User", session.UserID).
+		SetBody(body).
+		Put(strings.TrimRight(ch.SiteURL, "/") + "/api/token/")
+	if err != nil {
+		return nil, fmt.Errorf("newapi update api key http: %w", err)
+	}
+	if resp.IsError() {
+		return nil, fmt.Errorf("newapi update api key: %w", connector.HTTPStatusError(resp.StatusCode(), resp.Body()))
+	}
+	data, err := decodeNewAPIWriteData(resp.Body(), "newapi update api key")
+	if err != nil {
+		return nil, err
+	}
+	var token newAPIToken
+	if len(data) > 0 && string(data) != "null" {
+		_ = json.Unmarshal(data, &token)
+	}
+	if token.ID == 0 {
+		token.ID = int(id)
+		if v, ok := body["name"].(string); ok {
+			token.Name = v
+		}
+		if v, ok := body["status"].(int); ok {
+			token.Status = v
+		}
+	}
+	out := token.toConnector()
+	return &out, nil
+}
+
+func (c *Client) DeleteAPIKey(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, id int64) error {
+	if id <= 0 {
+		return errors.New("密钥 ID 无效")
+	}
+	resp, err := c.http.R().
+		SetContext(ctx).
+		SetHeader("Cookie", session.Cookie).
+		SetHeader("New-Api-User", session.UserID).
+		Delete(strings.TrimRight(ch.SiteURL, "/") + "/api/token/" + strconv.FormatInt(id, 10))
+	if err != nil {
+		return fmt.Errorf("newapi delete api key http: %w", err)
+	}
+	if resp.IsError() {
+		return fmt.Errorf("newapi delete api key: %w", connector.HTTPStatusError(resp.StatusCode(), resp.Body()))
+	}
+	return decodeNewAPIWrite(resp.Body(), "newapi delete api key")
+}
+
+func (c *Client) RevealAPIKey(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, id int64) (string, error) {
+	if id <= 0 {
+		return "", errors.New("密钥 ID 无效")
+	}
+	resp, err := c.http.R().
+		SetContext(ctx).
+		SetHeader("Cookie", session.Cookie).
+		SetHeader("New-Api-User", session.UserID).
+		Post(strings.TrimRight(ch.SiteURL, "/") + "/api/token/" + strconv.FormatInt(id, 10) + "/key")
+	if err != nil {
+		return "", fmt.Errorf("newapi reveal api key http: %w", err)
+	}
+	if resp.IsError() {
+		return "", fmt.Errorf("newapi reveal api key: %w", connector.HTTPStatusError(resp.StatusCode(), resp.Body()))
+	}
+	data, err := decodeNewAPIWriteData(resp.Body(), "newapi reveal api key")
+	if err != nil {
+		return "", err
+	}
+	var raw struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return "", fmt.Errorf("newapi reveal api key data: %w", err)
+	}
+	if strings.TrimSpace(raw.Key) == "" {
+		return "", errors.New("newapi 未返回完整密钥")
+	}
+	return raw.Key, nil
+}
+
+type newAPIPayMethod struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	MinTopup string `json:"min_topup"`
+}
+
+func parseNewAPIPayMethods(raw json.RawMessage) ([]newAPIPayMethod, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var methods []newAPIPayMethod
+	if err := json.Unmarshal(raw, &methods); err == nil {
+		return methods, nil
+	}
+	var encoded string
+	if err := json.Unmarshal(raw, &encoded); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(encoded) == "" {
+		return nil, nil
+	}
+	if err := json.Unmarshal([]byte(encoded), &methods); err != nil {
+		return nil, err
+	}
+	return methods, nil
+}
+
+func parseNewAPIAmountOptions(raw json.RawMessage) ([]float64, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var options []float64
+	if err := json.Unmarshal(raw, &options); err == nil {
+		return options, nil
+	}
+	var encoded string
+	if err := json.Unmarshal(raw, &encoded); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(encoded) == "" {
+		return nil, nil
+	}
+	if err := json.Unmarshal([]byte(encoded), &options); err != nil {
+		return nil, err
+	}
+	return options, nil
+}
+
+func newAPIStringFromRaw(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return strings.TrimSpace(s)
+	}
+	return strings.TrimSpace(string(raw))
+}
+
 func (c *Client) getJSON(ctx context.Context, url string, session *connector.AuthSession) ([]byte, error) {
+	body, err := c.getRaw(ctx, url, session)
+	if err != nil {
+		return nil, err
+	}
+	var wrapped newapiResp
+	if err := json.Unmarshal(body, &wrapped); err != nil {
+		return nil, fmt.Errorf("decode: %w", err)
+	}
+	if !wrapped.Success {
+		return nil, errors.New(wrapped.Message)
+	}
+	return wrapped.Data, nil
+}
+
+func (c *Client) getRaw(ctx context.Context, url string, session *connector.AuthSession) ([]byte, error) {
 	req := c.http.R().SetContext(ctx)
 	if session != nil {
 		if session.Cookie != "" {
@@ -197,14 +680,15 @@ func (c *Client) getJSON(ctx context.Context, url string, session *connector.Aut
 	if resp.IsError() {
 		return nil, connector.HTTPStatusError(resp.StatusCode(), resp.Body())
 	}
-	var wrapped newapiResp
-	if err := json.Unmarshal(resp.Body(), &wrapped); err != nil {
-		return nil, fmt.Errorf("decode: %w", err)
-	}
-	if !wrapped.Success {
-		return nil, errors.New(wrapped.Message)
-	}
-	return wrapped.Data, nil
+	return resp.Body(), nil
+}
+
+func (c *Client) quotaToUSD(quota float64, quotaPerUnit float64) float64 {
+	return round4(quota / quotaPerUnit)
+}
+
+func round4(v float64) float64 {
+	return math.Round(v*10000) / 10000
 }
 
 func joinCookies(cookies []*http.Cookie) string {
@@ -216,4 +700,220 @@ func joinCookies(cookies []*http.Cookie) string {
 		parts = append(parts, c.Name+"="+c.Value)
 	}
 	return strings.Join(parts, "; ")
+}
+
+func (c *Client) newAPIGroupMap(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) (map[string]connector.APIKeyGroup, error) {
+	body, err := c.getJSON(ctx, strings.TrimRight(ch.SiteURL, "/")+"/api/user/self/groups", session)
+	if err != nil {
+		return nil, fmt.Errorf("newapi api key groups: %w", err)
+	}
+	raw := map[string]struct {
+		Ratio json.RawMessage `json:"ratio"`
+		Desc  string          `json:"desc"`
+	}{}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("newapi api key groups decode: %w", err)
+	}
+	out := make(map[string]connector.APIKeyGroup, len(raw))
+	for name, v := range raw {
+		var ratio float64
+		if err := json.Unmarshal(v.Ratio, &ratio); err != nil {
+			continue
+		}
+		out[name] = connector.APIKeyGroup{
+			Name:        name,
+			Description: v.Desc,
+			Ratio:       ratio,
+		}
+	}
+	return out, nil
+}
+
+type newAPIToken struct {
+	ID                 int     `json:"id"`
+	Key                string  `json:"key"`
+	Status             int     `json:"status"`
+	Name               string  `json:"name"`
+	CreatedTime        int64   `json:"created_time"`
+	AccessedTime       int64   `json:"accessed_time"`
+	ExpiredTime        int64   `json:"expired_time"`
+	RemainQuota        int     `json:"remain_quota"`
+	UsedQuota          int     `json:"used_quota"`
+	UnlimitedQuota     bool    `json:"unlimited_quota"`
+	ModelLimitsEnabled bool    `json:"model_limits_enabled"`
+	ModelLimits        string  `json:"model_limits"`
+	AllowIPs           *string `json:"allow_ips"`
+	Group              string  `json:"group"`
+	CrossGroupRetry    bool    `json:"cross_group_retry"`
+}
+
+func (t newAPIToken) toConnector() connector.APIKey {
+	var createdAt *time.Time
+	if t.CreatedTime > 0 {
+		v := time.Unix(t.CreatedTime, 0)
+		createdAt = &v
+	}
+	var lastUsedAt *time.Time
+	if t.AccessedTime > 0 {
+		v := time.Unix(t.AccessedTime, 0)
+		lastUsedAt = &v
+	}
+	allowIPs := ""
+	if t.AllowIPs != nil {
+		allowIPs = *t.AllowIPs
+	}
+	return connector.APIKey{
+		ID:                 int64(t.ID),
+		Key:                t.Key,
+		Name:               t.Name,
+		Status:             newAPITokenStatusToString(t.Status),
+		Group:              t.Group,
+		Quota:              float64(t.RemainQuota),
+		QuotaUsed:          float64(t.UsedQuota),
+		UnlimitedQuota:     t.UnlimitedQuota,
+		ExpiredTime:        t.ExpiredTime,
+		CreatedAt:          createdAt,
+		LastUsedAt:         lastUsedAt,
+		AllowIPs:           allowIPs,
+		ModelLimitsEnabled: t.ModelLimitsEnabled,
+		ModelLimits:        t.ModelLimits,
+		CrossGroupRetry:    t.CrossGroupRetry,
+	}
+}
+
+func buildNewAPICreateToken(req connector.APIKeyCreateRequest) map[string]any {
+	body := map[string]any{
+		"name":                 strings.TrimSpace(req.Name),
+		"expired_time":         valueOr(req.ExpiredTime, int64(-1)),
+		"remain_quota":         valueOr(req.RemainQuota, 0),
+		"unlimited_quota":      valueOr(req.UnlimitedQuota, false),
+		"model_limits_enabled": valueOr(req.ModelLimitsEnabled, false),
+		"model_limits":         req.ModelLimits,
+		"allow_ips":            req.AllowIPs,
+		"group":                req.Group,
+		"cross_group_retry":    valueOr(req.CrossGroupRetry, false),
+	}
+	if strings.TrimSpace(req.CustomKey) != "" {
+		body["custom_key"] = strings.TrimSpace(req.CustomKey)
+	}
+	return body
+}
+
+func buildNewAPIUpdateToken(id int64, req connector.APIKeyUpdateRequest) map[string]any {
+	body := map[string]any{"id": int(id)}
+	if req.Name != nil {
+		body["name"] = strings.TrimSpace(*req.Name)
+	}
+	if req.Status != nil {
+		body["status"] = newAPITokenStatusFromString(*req.Status)
+	}
+	if req.Group != nil {
+		body["group"] = strings.TrimSpace(*req.Group)
+	}
+	if req.RemainQuota != nil {
+		body["remain_quota"] = *req.RemainQuota
+	}
+	if req.UnlimitedQuota != nil {
+		body["unlimited_quota"] = *req.UnlimitedQuota
+	}
+	if req.ExpiredTime != nil {
+		body["expired_time"] = *req.ExpiredTime
+	}
+	if req.ModelLimitsEnabled != nil {
+		body["model_limits_enabled"] = *req.ModelLimitsEnabled
+	}
+	if req.ModelLimits != nil {
+		body["model_limits"] = *req.ModelLimits
+	}
+	if req.AllowIPs != nil {
+		body["allow_ips"] = *req.AllowIPs
+	}
+	if req.CrossGroupRetry != nil {
+		body["cross_group_retry"] = *req.CrossGroupRetry
+	}
+	return body
+}
+
+func decodeNewAPIWrite(body []byte, prefix string) error {
+	_, err := decodeNewAPIWriteData(body, prefix)
+	return err
+}
+
+func decodeNewAPIWriteData(body []byte, prefix string) (json.RawMessage, error) {
+	var wrapped newapiResp
+	if err := json.Unmarshal(body, &wrapped); err != nil {
+		return nil, fmt.Errorf("%s decode: %w", prefix, err)
+	}
+	if !wrapped.Success {
+		msg := strings.TrimSpace(wrapped.Message)
+		if msg == "" {
+			msg = newAPIStringFromRaw(wrapped.Data)
+		}
+		if msg == "" {
+			msg = prefix + " failed"
+		}
+		return nil, errors.New(msg)
+	}
+	return wrapped.Data, nil
+}
+
+func newAPITokenStatusToString(status int) string {
+	switch status {
+	case 1:
+		return "active"
+	case 2:
+		return "disabled"
+	case 3:
+		return "expired"
+	case 4:
+		return "quota_exhausted"
+	default:
+		return "unknown"
+	}
+}
+
+func newAPITokenStatusFromString(status string) int {
+	switch strings.TrimSpace(status) {
+	case "active":
+		return 1
+	case "disabled":
+		return 2
+	case "expired":
+		return 3
+	case "quota_exhausted":
+		return 4
+	default:
+		return 0
+	}
+}
+
+func normalizeAPIKeyPage(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	return page, pageSize
+}
+
+func pagesFromTotal(total int64, pageSize int) int {
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	pages := int(math.Ceil(float64(total) / float64(pageSize)))
+	if pages < 1 {
+		return 1
+	}
+	return pages
+}
+
+func valueOr[T any](ptr *T, fallback T) T {
+	if ptr == nil {
+		return fallback
+	}
+	return *ptr
 }

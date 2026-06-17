@@ -14,6 +14,7 @@ export type NotificationChannelType =
   | "wecom"
   | "dingtalk"
   | "feishu"
+  | "serverchan3"
 
 export type CaptchaProviderType =
   | "capsolver"
@@ -43,6 +44,8 @@ export interface Channel {
   monitor_enabled: boolean
   last_balance?: number | null
   last_balance_at?: string | null
+  today_cost?: number | null
+  total_cost?: number | null
   last_error?: string
   created_at: string
   updated_at: string
@@ -138,6 +141,8 @@ export interface DashboardChannelStat {
   type: string
   monitor_enabled: boolean
   last_balance?: number | null
+  today_cost?: number | null
+  total_cost?: number | null
   last_error?: string
 }
 
@@ -146,6 +151,8 @@ export interface DashboardSummary {
   active_channels: number
   failed_channels: number
   total_balance: number
+  today_total_cost: number
+  total_cost: number
   lowest_balance: DashboardLowest | null
   channels: DashboardChannelStat[]
   recent_rate_changes: RateChangeLog[]
@@ -155,4 +162,147 @@ export interface DashboardSummary {
 export interface BalanceTrendPoint {
   day: string
   balance: number
+}
+
+export interface CostTrendPoint {
+  day: string
+  cost: number
+}
+
+export interface SystemAuthConfig {
+  enabled: boolean
+  username: string
+  password: string
+  tokenSecret: string
+  sessionTTLHours: number
+}
+
+export interface SystemSchedulerRetentionConfig {
+  cron: string
+  monitorLogsDays: number
+  balanceSnapshotsDays: number
+  notificationLogsDays: number
+}
+
+export interface SystemSchedulerConfig {
+  balanceCron: string
+  rateCron: string
+  concurrency: number
+  retention: SystemSchedulerRetentionConfig
+}
+
+export interface SystemNotificationsConfig {
+  batchRateChanges: boolean
+  minChangePct: number
+  balanceLowCooldownMinutes: number
+  sendMaxAttempts: number
+}
+
+export interface SystemConfig {
+  auth: SystemAuthConfig
+  scheduler: SystemSchedulerConfig
+  notifications: SystemNotificationsConfig
+}
+
+export interface SystemConfigResponse {
+  config_path: string
+  config: SystemConfig
+}
+
+export interface ApplyConfigResult {
+  applied_sections: string[]
+  message: string
+}
+
+export interface ChannelRedeemResult {
+  message: string
+  type: string
+  value: number
+  new_balance?: number
+  new_concurrency?: number
+  group_name?: string
+  validity_days?: number
+}
+
+export type RechargePaymentMethod = "alipay" | "wxpay"
+
+export interface ChannelRechargeMethod {
+  type: RechargePaymentMethod
+  name: string
+  min_amount: number
+  max_amount: number
+}
+
+export interface ChannelRechargeInfo {
+  amount_label: string
+  amount_step: number
+  min_amount: number
+  max_amount: number
+  preset_amounts: number[]
+  help_text?: string
+  help_image_url?: string
+  alipay_force_qrcode: boolean
+  methods: ChannelRechargeMethod[]
+}
+
+export interface ChannelRechargeLaunch {
+  mode: "qrcode" | "redirect" | "form"
+  qr_code?: string
+  pay_url?: string
+  form_action?: string
+  form_fields?: Record<string, string>
+  expires_at?: string
+}
+
+export type ChannelAPIKeyStatus = "active" | "disabled" | "expired" | "quota_exhausted" | "unknown"
+
+export interface ChannelAPIKey {
+  id: number
+  key: string
+  name: string
+  status: ChannelAPIKeyStatus | string
+  group?: string
+  group_name?: string
+  group_description?: string
+  group_ratio: number
+  group_id?: number | null
+  quota: number
+  quota_used: number
+  unlimited_quota: boolean
+  expired_time: number
+  expires_at?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+  last_used_at?: string | null
+  allow_ips?: string
+  ip_whitelist?: string[]
+  ip_blacklist?: string[]
+  model_limits_enabled: boolean
+  model_limits?: string
+  cross_group_retry: boolean
+  rate_limit_5h: number
+  rate_limit_1d: number
+  rate_limit_7d: number
+  usage_5h: number
+  usage_1d: number
+  usage_7d: number
+}
+
+export interface ChannelAPIKeyPage {
+  items: ChannelAPIKey[]
+  total: number
+  page: number
+  page_size: number
+  pages: number
+}
+
+export interface ChannelAPIKeyGroup {
+  id?: number | null
+  name: string
+  description?: string
+  ratio: number
+}
+
+export interface ChannelAPIKeyReveal {
+  key: string
 }

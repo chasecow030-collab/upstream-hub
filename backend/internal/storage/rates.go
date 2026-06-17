@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"sort"
 	"time"
 
 	"gorm.io/gorm"
@@ -77,9 +78,22 @@ func (r *Rates) AppendBalance(s *BalanceSnapshot) error {
 	return r.db.Create(s).Error
 }
 
+func (r *Rates) AppendCost(s *CostSnapshot) error {
+	if s.SampledAt.IsZero() {
+		s.SampledAt = time.Now()
+	}
+	return r.db.Create(s).Error
+}
+
 // DeleteBalanceSnapshotsBefore 删除 sampled_at < cutoff 的余额快照，返回删除行数。
 func (r *Rates) DeleteBalanceSnapshotsBefore(cutoff time.Time) (int64, error) {
 	res := r.db.Where("sampled_at < ?", cutoff).Delete(&BalanceSnapshot{})
+	return res.RowsAffected, res.Error
+}
+
+// DeleteCostSnapshotsBefore 删除 sampled_at < cutoff 的消费快照，返回删除行数。
+func (r *Rates) DeleteCostSnapshotsBefore(cutoff time.Time) (int64, error) {
+	res := r.db.Where("sampled_at < ?", cutoff).Delete(&CostSnapshot{})
 	return res.RowsAffected, res.Error
 }
 
@@ -105,6 +119,12 @@ type DailyAggregate struct {
 	Balance float64   `json:"balance"`
 }
 
+// DailyCostAggregate 一天的聚合消费（所有渠道之和）。
+type DailyCostAggregate struct {
+	Day  time.Time `json:"day"`
+	Cost float64   `json:"cost"`
+}
+
 // AggregateBalanceTrend 取最近 N 天的"日内最后一次余额"按渠道之和，作为总余额趋势。
 //
 // 实现：对每个 (channel_id, day) 取该天最后一次 BalanceSnapshot 的余额，再按 day 求和。
@@ -113,35 +133,92 @@ func (r *Rates) AggregateBalanceTrend(days int) ([]DailyAggregate, error) {
 	if days <= 0 {
 		days = 7
 	}
-	since := time.Now().AddDate(0, 0, -(days - 1)).Truncate(24 * time.Hour)
-	type row struct {
-		Day     time.Time
-		Balance float64
-	}
-	var rows []row
-	err := r.db.Raw(`
-		WITH per_day AS (
-			SELECT
-				channel_id,
-				date_trunc('day', sampled_at) AS day,
-				MAX(sampled_at)               AS last_at
-			FROM balance_snapshots
-			WHERE sampled_at >= ?
-			GROUP BY channel_id, date_trunc('day', sampled_at)
-		)
-		SELECT pd.day AS day, SUM(bs.balance) AS balance
-		FROM per_day pd
-		JOIN balance_snapshots bs
-		  ON bs.channel_id = pd.channel_id AND bs.sampled_at = pd.last_at
-		GROUP BY pd.day
-		ORDER BY pd.day ASC
-	`, since).Scan(&rows).Error
-	if err != nil {
+	since := dayStart(time.Now()).AddDate(0, 0, -(days - 1))
+
+	var snapshots []BalanceSnapshot
+	if err := r.db.
+		Where("sampled_at >= ?", since).
+		Order("sampled_at ASC").
+		Find(&snapshots).Error; err != nil {
 		return nil, err
 	}
-	out := make([]DailyAggregate, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, DailyAggregate{Day: r.Day, Balance: r.Balance})
+
+	type key struct {
+		ChannelID uint
+		Day       time.Time
+	}
+
+	latest := make(map[key]BalanceSnapshot, len(snapshots))
+	for _, snapshot := range snapshots {
+		day := dayStart(snapshot.SampledAt)
+		latest[key{ChannelID: snapshot.ChannelID, Day: day}] = snapshot
+	}
+
+	byDay := make(map[time.Time]float64, len(latest))
+	for _, snapshot := range latest {
+		day := dayStart(snapshot.SampledAt)
+		byDay[day] += snapshot.Balance
+	}
+
+	daysList := make([]time.Time, 0, len(byDay))
+	for day := range byDay {
+		daysList = append(daysList, day)
+	}
+	sort.Slice(daysList, func(i, j int) bool { return daysList[i].Before(daysList[j]) })
+
+	out := make([]DailyAggregate, 0, len(daysList))
+	for _, day := range daysList {
+		out = append(out, DailyAggregate{Day: day, Balance: byDay[day]})
 	}
 	return out, nil
+}
+
+// AggregateCostTrend 取最近 N 天的"日内最后一次今日消费"按渠道之和，作为总消费趋势。
+func (r *Rates) AggregateCostTrend(days int) ([]DailyCostAggregate, error) {
+	if days <= 0 {
+		days = 7
+	}
+	since := dayStart(time.Now()).AddDate(0, 0, -(days - 1))
+
+	var snapshots []CostSnapshot
+	if err := r.db.
+		Where("sampled_at >= ?", since).
+		Order("sampled_at ASC").
+		Find(&snapshots).Error; err != nil {
+		return nil, err
+	}
+
+	type key struct {
+		ChannelID uint
+		Day       time.Time
+	}
+
+	latest := make(map[key]CostSnapshot, len(snapshots))
+	for _, snapshot := range snapshots {
+		day := dayStart(snapshot.SampledAt)
+		latest[key{ChannelID: snapshot.ChannelID, Day: day}] = snapshot
+	}
+
+	byDay := make(map[time.Time]float64, len(latest))
+	for _, snapshot := range latest {
+		day := dayStart(snapshot.SampledAt)
+		byDay[day] += snapshot.TodayCost
+	}
+
+	daysList := make([]time.Time, 0, len(byDay))
+	for day := range byDay {
+		daysList = append(daysList, day)
+	}
+	sort.Slice(daysList, func(i, j int) bool { return daysList[i].Before(daysList[j]) })
+
+	out := make([]DailyCostAggregate, 0, len(daysList))
+	for _, day := range daysList {
+		out = append(out, DailyCostAggregate{Day: day, Cost: byDay[day]})
+	}
+	return out, nil
+}
+
+func dayStart(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
 }

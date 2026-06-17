@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -24,7 +26,7 @@ type Client struct {
 
 func New() *Client {
 	c := resty.New().
-		SetTimeout(30 * time.Second).
+		SetTimeout(30*time.Second).
 		SetHeader("User-Agent", "upstream-hub/0.1").
 		SetHeader("Accept", "application/json")
 	return &Client{http: c}
@@ -134,6 +136,24 @@ func (c *Client) GetBalance(ctx context.Context, ch *connector.Channel, session 
 	}, nil
 }
 
+func (c *Client) GetCosts(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) (*connector.CostResult, error) {
+	body, err := c.getJSON(ctx, strings.TrimRight(ch.SiteURL, "/")+"/api/v1/usage/dashboard/stats", session)
+	if err != nil {
+		return nil, fmt.Errorf("sub2api dashboard stats: %w", err)
+	}
+	var stats struct {
+		TodayActualCost float64 `json:"today_actual_cost"`
+		TotalActualCost float64 `json:"total_actual_cost"`
+	}
+	if err := json.Unmarshal(body, &stats); err != nil {
+		return nil, fmt.Errorf("sub2api dashboard stats decode: %w", err)
+	}
+	return &connector.CostResult{
+		TodayCost: stats.TodayActualCost,
+		TotalCost: stats.TotalActualCost,
+	}, nil
+}
+
 func (c *Client) GetRates(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) ([]connector.RateResult, error) {
 	site := strings.TrimRight(ch.SiteURL, "/")
 
@@ -171,6 +191,387 @@ func (c *Client) GetRates(ctx context.Context, ch *connector.Channel, session *c
 	return out, nil
 }
 
+func (c *Client) RedeemCode(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, code string) (*connector.RedeemResult, error) {
+	site := strings.TrimRight(ch.SiteURL, "/")
+	resp, err := c.http.R().
+		SetContext(ctx).
+		SetHeader("Content-Type", "application/json").
+		SetHeader("Authorization", "Bearer "+session.AccessToken).
+		SetBody(map[string]string{"code": code}).
+		Post(site + "/api/v1/redeem")
+	if err != nil {
+		return nil, fmt.Errorf("sub2api redeem http: %w", err)
+	}
+	if resp.IsError() {
+		return nil, fmt.Errorf("sub2api redeem: %w", connector.HTTPStatusError(resp.StatusCode(), resp.Body()))
+	}
+	var wrapped sub2Resp
+	if err := json.Unmarshal(resp.Body(), &wrapped); err != nil {
+		return nil, fmt.Errorf("sub2api redeem decode: %w", err)
+	}
+	if wrapped.Code != 0 {
+		return nil, fmt.Errorf("sub2api redeem: %s", wrapped.Message)
+	}
+
+	var raw struct {
+		Message        string   `json:"message"`
+		Type           string   `json:"type"`
+		Value          float64  `json:"value"`
+		NewBalance     *float64 `json:"new_balance"`
+		NewConcurrency *int     `json:"new_concurrency"`
+		GroupName      *string  `json:"group_name"`
+		ValidityDays   *int     `json:"validity_days"`
+		Group          *struct {
+			Name string `json:"name"`
+		} `json:"group"`
+	}
+	if err := json.Unmarshal(wrapped.Data, &raw); err != nil {
+		return nil, fmt.Errorf("sub2api redeem data: %w", err)
+	}
+
+	res := &connector.RedeemResult{
+		Message:        raw.Message,
+		Type:           raw.Type,
+		Value:          raw.Value,
+		NewBalance:     raw.NewBalance,
+		NewConcurrency: raw.NewConcurrency,
+		GroupName:      raw.GroupName,
+		ValidityDays:   raw.ValidityDays,
+	}
+	if res.GroupName == nil && raw.Group != nil && raw.Group.Name != "" {
+		name := raw.Group.Name
+		res.GroupName = &name
+	}
+	if res.Type == "" {
+		if raw.Group != nil && raw.ValidityDays != nil {
+			res.Type = "subscription"
+		} else if raw.NewConcurrency != nil {
+			res.Type = "concurrency"
+		} else {
+			res.Type = "balance"
+		}
+	}
+	if res.Message == "" {
+		res.Message = "兑换成功"
+	}
+	return res, nil
+}
+
+func (c *Client) GetRechargeInfo(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) (*connector.RechargeInfo, error) {
+	body, err := c.getJSON(ctx, strings.TrimRight(ch.SiteURL, "/")+"/api/v1/payment/checkout-info", session)
+	if err != nil {
+		return nil, fmt.Errorf("sub2api checkout info: %w", err)
+	}
+	var raw struct {
+		Methods           map[string]sub2MethodLimit `json:"methods"`
+		GlobalMin         float64                    `json:"global_min"`
+		GlobalMax         float64                    `json:"global_max"`
+		HelpText          string                     `json:"help_text"`
+		HelpImageURL      string                     `json:"help_image_url"`
+		AlipayForceQRCode bool                       `json:"alipay_force_qrcode"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("sub2api checkout info decode: %w", err)
+	}
+	methods := make([]connector.RechargeMethod, 0, 2)
+	addMethod := func(visibleType, name string) {
+		best, ok := pickVisibleMethodLimit(raw.Methods, visibleType)
+		if !ok || (best.Available != nil && !*best.Available) {
+			return
+		}
+		methods = append(methods, connector.RechargeMethod{
+			Type:      visibleType,
+			Name:      name,
+			MinAmount: best.SingleMin,
+			MaxAmount: best.SingleMax,
+		})
+	}
+	addMethod("alipay", "支付宝")
+	addMethod("wxpay", "微信支付")
+	if len(methods) == 0 {
+		return nil, errors.New("上游未配置可用的支付宝/微信支付方式")
+	}
+	return &connector.RechargeInfo{
+		AmountLabel:       "充值金额",
+		AmountStep:        0.01,
+		MinAmount:         raw.GlobalMin,
+		MaxAmount:         raw.GlobalMax,
+		PresetAmounts:     []float64{},
+		HelpText:          raw.HelpText,
+		HelpImageURL:      raw.HelpImageURL,
+		AlipayForceQRCode: raw.AlipayForceQRCode,
+		Methods:           methods,
+	}, nil
+}
+
+func (c *Client) CreateRecharge(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, req connector.RechargeRequest) (*connector.RechargeLaunch, error) {
+	if req.PaymentMethod != "alipay" && req.PaymentMethod != "wxpay" {
+		return nil, errors.New("sub2api 仅支持 alipay 或 wxpay")
+	}
+	if req.Amount <= 0 {
+		return nil, errors.New("充值金额必须大于 0")
+	}
+	resp, err := c.http.R().
+		SetContext(ctx).
+		SetHeader("Content-Type", "application/json").
+		SetHeader("Authorization", "Bearer "+session.AccessToken).
+		SetBody(map[string]any{
+			"amount":         round2(req.Amount),
+			"payment_type":   req.PaymentMethod,
+			"order_type":     "balance",
+			"is_mobile":      req.IsMobile,
+			"payment_source": "hosted_redirect",
+		}).
+		Post(strings.TrimRight(ch.SiteURL, "/") + "/api/v1/payment/orders")
+	if err != nil {
+		return nil, fmt.Errorf("sub2api create recharge http: %w", err)
+	}
+	if resp.IsError() {
+		return nil, fmt.Errorf("sub2api create recharge: %w", connector.HTTPStatusError(resp.StatusCode(), resp.Body()))
+	}
+	var wrapped sub2Resp
+	if err := json.Unmarshal(resp.Body(), &wrapped); err != nil {
+		return nil, fmt.Errorf("sub2api create recharge decode: %w", err)
+	}
+	if wrapped.Code != 0 {
+		return nil, errors.New(strings.TrimSpace(wrapped.Message))
+	}
+	var raw struct {
+		PayURL       string          `json:"pay_url"`
+		QRCode       string          `json:"qr_code"`
+		ExpiresAt    string          `json:"expires_at"`
+		ResultType   string          `json:"result_type"`
+		PaymentMode  string          `json:"payment_mode"`
+		PaymentEnv   string          `json:"payment_env"`
+		ClientSecret string          `json:"client_secret"`
+		OAuth        json.RawMessage `json:"oauth"`
+		JSAPI        json.RawMessage `json:"jsapi"`
+		JSAPIPayload json.RawMessage `json:"jsapi_payload"`
+	}
+	if err := json.Unmarshal(wrapped.Data, &raw); err != nil {
+		return nil, fmt.Errorf("sub2api create recharge data: %w", err)
+	}
+	if raw.ResultType == "oauth_required" || raw.ResultType == "jsapi_ready" || strings.TrimSpace(raw.ClientSecret) != "" || hasJSONValue(raw.OAuth) || hasJSONValue(raw.JSAPI) || hasJSONValue(raw.JSAPIPayload) {
+		return nil, errors.New("当前支付方式需要复杂支付流程，暂不支持")
+	}
+	var expiresAt *time.Time
+	if raw.ExpiresAt != "" {
+		if parsed, err := time.Parse(time.RFC3339, raw.ExpiresAt); err == nil {
+			expiresAt = &parsed
+		}
+	}
+	payURL := strings.TrimSpace(raw.PayURL)
+	qrCode := strings.TrimSpace(raw.QRCode)
+	switch strings.ToLower(strings.TrimSpace(raw.PaymentMode)) {
+	case "redirect", "popup":
+		if payURL != "" {
+			return &connector.RechargeLaunch{
+				Mode:      "redirect",
+				PayURL:    payURL,
+				ExpiresAt: expiresAt,
+			}, nil
+		}
+	case "qrcode", "native":
+		if qrCode != "" {
+			return &connector.RechargeLaunch{
+				Mode:      "qrcode",
+				QRCode:    qrCode,
+				ExpiresAt: expiresAt,
+			}, nil
+		}
+	}
+	if qrCode != "" && !req.IsMobile {
+		return &connector.RechargeLaunch{
+			Mode:      "qrcode",
+			QRCode:    qrCode,
+			ExpiresAt: expiresAt,
+		}, nil
+	}
+	if payURL != "" {
+		return &connector.RechargeLaunch{
+			Mode:      "redirect",
+			PayURL:    payURL,
+			ExpiresAt: expiresAt,
+		}, nil
+	}
+	if qrCode != "" {
+		return &connector.RechargeLaunch{
+			Mode:      "qrcode",
+			QRCode:    qrCode,
+			ExpiresAt: expiresAt,
+		}, nil
+	}
+	return nil, errors.New("sub2api 未返回可用的支付二维码或跳转地址")
+}
+
+func (c *Client) ListAPIKeys(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, query connector.APIKeyQuery) (*connector.APIKeyPage, error) {
+	page, pageSize := normalizeAPIKeyPage(query.Page, query.PageSize)
+	params := url.Values{}
+	params.Set("page", strconv.Itoa(page))
+	params.Set("page_size", strconv.Itoa(pageSize))
+	params.Set("sort_by", "created_at")
+	params.Set("sort_order", "desc")
+	if search := strings.TrimSpace(query.Search); search != "" {
+		params.Set("search", search)
+	}
+	if status := strings.TrimSpace(query.Status); status != "" {
+		params.Set("status", status)
+	}
+	if groupID := strings.TrimSpace(query.GroupID); groupID != "" {
+		params.Set("group_id", groupID)
+	}
+	body, err := c.getJSON(ctx, strings.TrimRight(ch.SiteURL, "/")+"/api/v1/keys?"+params.Encode(), session)
+	if err != nil {
+		return nil, fmt.Errorf("sub2api api keys: %w", err)
+	}
+	var raw struct {
+		Items    []sub2APIKey `json:"items"`
+		Total    int64        `json:"total"`
+		Page     int          `json:"page"`
+		PageSize int          `json:"page_size"`
+		Pages    int          `json:"pages"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("sub2api api keys decode: %w", err)
+	}
+	groups, _ := c.sub2APIGroupMap(ctx, ch, session)
+	items := make([]connector.APIKey, 0, len(raw.Items))
+	for _, item := range raw.Items {
+		key := item.toConnector()
+		if key.GroupID != nil {
+			if g, ok := groups[*key.GroupID]; ok {
+				key.GroupName = g.Name
+				key.GroupDescription = g.Description
+				key.GroupRatio = g.Ratio
+			}
+		}
+		items = append(items, key)
+	}
+	if raw.Page <= 0 {
+		raw.Page = page
+	}
+	if raw.PageSize <= 0 {
+		raw.PageSize = pageSize
+	}
+	if raw.Pages <= 0 {
+		raw.Pages = pagesFromTotal(raw.Total, raw.PageSize)
+	}
+	return &connector.APIKeyPage{
+		Items:    items,
+		Total:    raw.Total,
+		Page:     raw.Page,
+		PageSize: raw.PageSize,
+		Pages:    raw.Pages,
+	}, nil
+}
+
+func (c *Client) ListAPIKeyGroups(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) ([]connector.APIKeyGroup, error) {
+	groups, err := c.sub2APIGroupMap(ctx, ch, session)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]connector.APIKeyGroup, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, g)
+	}
+	return out, nil
+}
+
+func (c *Client) CreateAPIKey(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, req connector.APIKeyCreateRequest) (*connector.APIKey, error) {
+	if strings.TrimSpace(req.Name) == "" {
+		return nil, errors.New("密钥名称不能为空")
+	}
+	resp, err := c.http.R().
+		SetContext(ctx).
+		SetHeader("Content-Type", "application/json").
+		SetHeader("Authorization", "Bearer "+session.AccessToken).
+		SetBody(buildSub2CreateAPIKey(req)).
+		Post(strings.TrimRight(ch.SiteURL, "/") + "/api/v1/keys")
+	if err != nil {
+		return nil, fmt.Errorf("sub2api create api key http: %w", err)
+	}
+	if resp.IsError() {
+		return nil, fmt.Errorf("sub2api create api key: %w", connector.HTTPStatusError(resp.StatusCode(), resp.Body()))
+	}
+	data, err := decodeSub2WriteData(resp.Body(), "sub2api create api key")
+	if err != nil {
+		return nil, err
+	}
+	var raw sub2APIKey
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("sub2api create api key data: %w", err)
+	}
+	out := raw.toConnector()
+	return &out, nil
+}
+
+func (c *Client) UpdateAPIKey(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, id int64, req connector.APIKeyUpdateRequest) (*connector.APIKey, error) {
+	if id <= 0 {
+		return nil, errors.New("密钥 ID 无效")
+	}
+	body, err := buildSub2UpdateAPIKey(req)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.R().
+		SetContext(ctx).
+		SetHeader("Content-Type", "application/json").
+		SetHeader("Authorization", "Bearer "+session.AccessToken).
+		SetBody(body).
+		Put(strings.TrimRight(ch.SiteURL, "/") + "/api/v1/keys/" + strconv.FormatInt(id, 10))
+	if err != nil {
+		return nil, fmt.Errorf("sub2api update api key http: %w", err)
+	}
+	if resp.IsError() {
+		return nil, fmt.Errorf("sub2api update api key: %w", connector.HTTPStatusError(resp.StatusCode(), resp.Body()))
+	}
+	data, err := decodeSub2WriteData(resp.Body(), "sub2api update api key")
+	if err != nil {
+		return nil, err
+	}
+	var raw sub2APIKey
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("sub2api update api key data: %w", err)
+	}
+	out := raw.toConnector()
+	return &out, nil
+}
+
+func (c *Client) DeleteAPIKey(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, id int64) error {
+	if id <= 0 {
+		return errors.New("密钥 ID 无效")
+	}
+	resp, err := c.http.R().
+		SetContext(ctx).
+		SetHeader("Authorization", "Bearer "+session.AccessToken).
+		Delete(strings.TrimRight(ch.SiteURL, "/") + "/api/v1/keys/" + strconv.FormatInt(id, 10))
+	if err != nil {
+		return fmt.Errorf("sub2api delete api key http: %w", err)
+	}
+	if resp.IsError() {
+		return fmt.Errorf("sub2api delete api key: %w", connector.HTTPStatusError(resp.StatusCode(), resp.Body()))
+	}
+	return decodeSub2Write(resp.Body(), "sub2api delete api key")
+}
+
+func (c *Client) RevealAPIKey(ctx context.Context, ch *connector.Channel, session *connector.AuthSession, id int64) (string, error) {
+	if id <= 0 {
+		return "", errors.New("密钥 ID 无效")
+	}
+	body, err := c.getJSON(ctx, strings.TrimRight(ch.SiteURL, "/")+"/api/v1/keys/"+strconv.FormatInt(id, 10), session)
+	if err != nil {
+		return "", fmt.Errorf("sub2api reveal api key: %w", err)
+	}
+	var raw sub2APIKey
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return "", fmt.Errorf("sub2api reveal api key data: %w", err)
+	}
+	if strings.TrimSpace(raw.Key) == "" {
+		return "", errors.New("sub2api 未返回完整密钥")
+	}
+	return raw.Key, nil
+}
+
 func (c *Client) getJSON(ctx context.Context, url string, session *connector.AuthSession) ([]byte, error) {
 	req := c.http.R().SetContext(ctx)
 	if session != nil && session.AccessToken != "" {
@@ -191,4 +592,281 @@ func (c *Client) getJSON(ctx context.Context, url string, session *connector.Aut
 		return nil, errors.New(wrapped.Message)
 	}
 	return wrapped.Data, nil
+}
+
+type sub2MethodLimit struct {
+	PaymentType string  `json:"payment_type"`
+	Currency    string  `json:"currency"`
+	FeeRate     float64 `json:"fee_rate"`
+	DailyLimit  float64 `json:"daily_limit"`
+	SingleMin   float64 `json:"single_min"`
+	SingleMax   float64 `json:"single_max"`
+	Available   *bool   `json:"available"`
+}
+
+func pickVisibleMethodLimit(methods map[string]sub2MethodLimit, visibleType string) (sub2MethodLimit, bool) {
+	var first sub2MethodLimit
+	found := false
+	for _, key := range []string{visibleType, visibleType + "_direct"} {
+		v, ok := methods[key]
+		if !ok {
+			continue
+		}
+		if !found {
+			first = v
+			found = true
+		}
+		if v.Available == nil || *v.Available {
+			return v, true
+		}
+	}
+	return first, found
+}
+
+func hasJSONValue(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return s != "" && s != "null" && s != "{}"
+}
+
+func round2(v float64) float64 {
+	return math.Round(v*100) / 100
+}
+
+type sub2APIKey struct {
+	ID      int64  `json:"id"`
+	Key     string `json:"key"`
+	Name    string `json:"name"`
+	GroupID *int64 `json:"group_id"`
+	Group   *struct {
+		ID             int64   `json:"id"`
+		Name           string  `json:"name"`
+		Description    string  `json:"description"`
+		RateMultiplier float64 `json:"rate_multiplier"`
+	} `json:"group"`
+	Status      string     `json:"status"`
+	IPWhitelist []string   `json:"ip_whitelist"`
+	IPBlacklist []string   `json:"ip_blacklist"`
+	LastUsedAt  *time.Time `json:"last_used_at"`
+	Quota       float64    `json:"quota"`
+	QuotaUsed   float64    `json:"quota_used"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+	CreatedAt   *time.Time `json:"created_at"`
+	UpdatedAt   *time.Time `json:"updated_at"`
+	RateLimit5h float64    `json:"rate_limit_5h"`
+	RateLimit1d float64    `json:"rate_limit_1d"`
+	RateLimit7d float64    `json:"rate_limit_7d"`
+	Usage5h     float64    `json:"usage_5h"`
+	Usage1d     float64    `json:"usage_1d"`
+	Usage7d     float64    `json:"usage_7d"`
+}
+
+func (k sub2APIKey) toConnector() connector.APIKey {
+	out := connector.APIKey{
+		ID:          k.ID,
+		Key:         k.Key,
+		Name:        k.Name,
+		Status:      normalizeSub2APIKeyStatus(k.Status),
+		GroupID:     k.GroupID,
+		Quota:       k.Quota,
+		QuotaUsed:   k.QuotaUsed,
+		ExpiresAt:   k.ExpiresAt,
+		CreatedAt:   k.CreatedAt,
+		UpdatedAt:   k.UpdatedAt,
+		LastUsedAt:  k.LastUsedAt,
+		IPWhitelist: safeStringSlice(k.IPWhitelist),
+		IPBlacklist: safeStringSlice(k.IPBlacklist),
+		RateLimit5h: k.RateLimit5h,
+		RateLimit1d: k.RateLimit1d,
+		RateLimit7d: k.RateLimit7d,
+		Usage5h:     k.Usage5h,
+		Usage1d:     k.Usage1d,
+		Usage7d:     k.Usage7d,
+	}
+	if k.Group != nil {
+		id := k.Group.ID
+		if out.GroupID == nil {
+			out.GroupID = &id
+		}
+		out.GroupName = k.Group.Name
+		out.GroupDescription = k.Group.Description
+		out.GroupRatio = k.Group.RateMultiplier
+	}
+	return out
+}
+
+func buildSub2CreateAPIKey(req connector.APIKeyCreateRequest) map[string]any {
+	body := map[string]any{
+		"name":         strings.TrimSpace(req.Name),
+		"ip_whitelist": safeStringSlice(req.IPWhitelist),
+		"ip_blacklist": safeStringSlice(req.IPBlacklist),
+	}
+	if req.GroupID != nil {
+		body["group_id"] = *req.GroupID
+	}
+	if strings.TrimSpace(req.CustomKey) != "" {
+		body["custom_key"] = strings.TrimSpace(req.CustomKey)
+	}
+	if req.Quota != nil {
+		body["quota"] = *req.Quota
+	}
+	if req.ExpiresInDays != nil {
+		body["expires_in_days"] = *req.ExpiresInDays
+	}
+	if req.RateLimit5h != nil {
+		body["rate_limit_5h"] = *req.RateLimit5h
+	}
+	if req.RateLimit1d != nil {
+		body["rate_limit_1d"] = *req.RateLimit1d
+	}
+	if req.RateLimit7d != nil {
+		body["rate_limit_7d"] = *req.RateLimit7d
+	}
+	return body
+}
+
+func buildSub2UpdateAPIKey(req connector.APIKeyUpdateRequest) (map[string]any, error) {
+	body := map[string]any{
+		"ip_whitelist": safeStringSlice(req.IPWhitelist),
+		"ip_blacklist": safeStringSlice(req.IPBlacklist),
+	}
+	if req.Name != nil {
+		body["name"] = strings.TrimSpace(*req.Name)
+	}
+	if req.GroupID != nil {
+		body["group_id"] = *req.GroupID
+	}
+	if req.Status != nil {
+		status := normalizeSub2APIKeyStatus(*req.Status)
+		if status != "active" && status != "disabled" {
+			return nil, errors.New("sub2api 编辑状态仅支持 active 或 disabled")
+		}
+		body["status"] = sub2APIKeyStatusForUpdate(status)
+	}
+	if req.Quota != nil {
+		body["quota"] = *req.Quota
+	}
+	if req.ExpiresAt != nil {
+		body["expires_at"] = strings.TrimSpace(*req.ExpiresAt)
+	}
+	if req.ResetQuota != nil {
+		body["reset_quota"] = *req.ResetQuota
+	}
+	if req.RateLimit5h != nil {
+		body["rate_limit_5h"] = *req.RateLimit5h
+	}
+	if req.RateLimit1d != nil {
+		body["rate_limit_1d"] = *req.RateLimit1d
+	}
+	if req.RateLimit7d != nil {
+		body["rate_limit_7d"] = *req.RateLimit7d
+	}
+	if req.ResetRateLimitUsage != nil {
+		body["reset_rate_limit_usage"] = *req.ResetRateLimitUsage
+	}
+	return body, nil
+}
+
+func decodeSub2Write(body []byte, prefix string) error {
+	_, err := decodeSub2WriteData(body, prefix)
+	return err
+}
+
+func decodeSub2WriteData(body []byte, prefix string) (json.RawMessage, error) {
+	var wrapped sub2Resp
+	if err := json.Unmarshal(body, &wrapped); err != nil {
+		return nil, fmt.Errorf("%s decode: %w", prefix, err)
+	}
+	if wrapped.Code != 0 {
+		msg := strings.TrimSpace(wrapped.Message)
+		if msg == "" {
+			msg = prefix + " failed"
+		}
+		return nil, errors.New(msg)
+	}
+	return wrapped.Data, nil
+}
+
+func normalizeSub2APIKeyStatus(status string) string {
+	switch strings.TrimSpace(status) {
+	case "inactive":
+		return "disabled"
+	case "active", "disabled", "quota_exhausted", "expired":
+		return strings.TrimSpace(status)
+	default:
+		return strings.TrimSpace(status)
+	}
+}
+
+func sub2APIKeyStatusForUpdate(status string) string {
+	if status == "disabled" {
+		return "inactive"
+	}
+	return status
+}
+
+func normalizeAPIKeyPage(page, pageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	return page, pageSize
+}
+
+func pagesFromTotal(total int64, pageSize int) int {
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	pages := int(math.Ceil(float64(total) / float64(pageSize)))
+	if pages < 1 {
+		return 1
+	}
+	return pages
+}
+
+func safeStringSlice(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return in
+}
+
+func (c *Client) sub2APIGroupMap(ctx context.Context, ch *connector.Channel, session *connector.AuthSession) (map[int64]connector.APIKeyGroup, error) {
+	site := strings.TrimRight(ch.SiteURL, "/")
+	body, err := c.getJSON(ctx, site+"/api/v1/groups/available", session)
+	if err != nil {
+		return nil, fmt.Errorf("sub2api api key groups: %w", err)
+	}
+	var raw []struct {
+		ID             int64   `json:"id"`
+		Name           string  `json:"name"`
+		Description    string  `json:"description"`
+		RateMultiplier float64 `json:"rate_multiplier"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("sub2api api key groups decode: %w", err)
+	}
+	overrides := map[string]float64{}
+	if ratesBody, err := c.getJSON(ctx, site+"/api/v1/groups/rates", session); err == nil {
+		_ = json.Unmarshal(ratesBody, &overrides)
+	}
+	out := make(map[int64]connector.APIKeyGroup, len(raw))
+	for _, item := range raw {
+		id := item.ID
+		ratio := item.RateMultiplier
+		if v, ok := overrides[strconv.FormatInt(id, 10)]; ok {
+			ratio = v
+		}
+		out[id] = connector.APIKeyGroup{
+			ID:          &id,
+			Name:        item.Name,
+			Description: item.Description,
+			Ratio:       ratio,
+		}
+	}
+	return out, nil
 }

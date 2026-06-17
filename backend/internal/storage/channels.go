@@ -9,9 +9,9 @@ type Channels struct{ db *gorm.DB }
 
 func NewChannels(db *gorm.DB) *Channels { return &Channels{db: db} }
 
-func (r *Channels) Create(c *Channel) error          { return r.db.Create(c).Error }
-func (r *Channels) Update(c *Channel) error          { return r.db.Save(c).Error }
-func (r *Channels) Delete(id uint) error             { return r.db.Delete(&Channel{}, id).Error }
+func (r *Channels) Create(c *Channel) error { return r.db.Create(c).Error }
+func (r *Channels) Update(c *Channel) error { return r.db.Save(c).Error }
+func (r *Channels) Delete(id uint) error    { return r.db.Delete(&Channel{}, id).Error }
 func (r *Channels) FindByID(id uint) (*Channel, error) {
 	var c Channel
 	if err := r.db.First(&c, id).Error; err != nil {
@@ -38,6 +38,13 @@ func (r *Channels) UpdateBalance(id uint, balance float64, at any, lastErr strin
 		"last_balance":    balance,
 		"last_balance_at": at,
 		"last_error":      lastErr,
+	}).Error
+}
+
+func (r *Channels) UpdateCosts(id uint, todayCost float64, totalCost float64) error {
+	return r.db.Model(&Channel{}).Where("id = ?", id).Updates(map[string]any{
+		"today_cost": todayCost,
+		"total_cost": totalCost,
 	}).Error
 }
 func (r *Channels) SetLastError(id uint, msg string) error {

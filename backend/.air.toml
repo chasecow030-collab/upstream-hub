@@ -1,0 +1,27 @@
+#:schema https://json.schemastore.org/any.json
+
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/server ./cmd/server"
+  entrypoint = ["./tmp/server"]
+  include_ext = ["go", "tpl", "tmpl", "html", "yaml"]
+  exclude_dir = ["assets", "tmp", "vendor", "frontend/node_modules"]
+  include_dir = []
+  exclude_file = []
+  delay = 5000
+  stop_on_error = true
+  log = "air_errors.log"
+
+[log]
+  time = true
+
+[color]
+  main = "magenta"
+  watcher = "cyan"
+  build = "yellow"
+  runner = "green"
+
+[misc]
+  clean_on_exit = false

@@ -1,0 +1,264 @@
+package storage
+
+import (
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+func openTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+
+	db, err := Open(DBConfig{
+		Driver:       DBDriverSQLite,
+		Path:         filepath.Join(t.TempDir(), "test.db"),
+		MaxOpenConns: 20,
+		MaxIdleConns: 5,
+	})
+	if err != nil {
+		t.Fatalf("open test db: %v", err)
+	}
+	if err := AutoMigrate(db); err != nil {
+		t.Fatalf("auto migrate: %v", err)
+	}
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("get sql.DB: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	return db
+}
+
+func TestAggregateBalanceTrend(t *testing.T) {
+	db := openTestDB(t)
+	rates := NewRates(db)
+
+	now := time.Now()
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	day1 := day0.AddDate(0, 0, -1)
+	day2 := day0.AddDate(0, 0, -2)
+
+	snapshots := []BalanceSnapshot{
+		{ChannelID: 1, Balance: 10, SampledAt: day2.Add(9 * time.Hour)},
+		{ChannelID: 1, Balance: 20, SampledAt: day2.Add(12 * time.Hour)},
+		{ChannelID: 2, Balance: 5, SampledAt: day2.Add(10 * time.Hour)},
+		{ChannelID: 1, Balance: 7, SampledAt: day1.Add(11 * time.Hour)},
+		{ChannelID: 2, Balance: 3, SampledAt: day1.Add(18 * time.Hour)},
+		{ChannelID: 2, Balance: 9, SampledAt: day0.Add(8 * time.Hour)},
+		{ChannelID: 2, Balance: 11, SampledAt: day0.Add(22 * time.Hour)},
+	}
+	for _, snapshot := range snapshots {
+		snapshot := snapshot
+		if err := rates.AppendBalance(&snapshot); err != nil {
+			t.Fatalf("append balance: %v", err)
+		}
+	}
+
+	got, err := rates.AggregateBalanceTrend(3)
+	if err != nil {
+		t.Fatalf("aggregate balance trend: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected 3 days, got %d", len(got))
+	}
+
+	want := []DailyAggregate{
+		{Day: day2, Balance: 25},
+		{Day: day1, Balance: 10},
+		{Day: day0, Balance: 11},
+	}
+	for i := range want {
+		if !got[i].Day.Equal(want[i].Day) {
+			t.Fatalf("day %d mismatch: got %s want %s", i, got[i].Day, want[i].Day)
+		}
+		if got[i].Balance != want[i].Balance {
+			t.Fatalf("balance %d mismatch: got %v want %v", i, got[i].Balance, want[i].Balance)
+		}
+	}
+}
+
+func TestAggregateCostTrend(t *testing.T) {
+	db := openTestDB(t)
+	rates := NewRates(db)
+
+	now := time.Now()
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	day1 := day0.AddDate(0, 0, -1)
+	day2 := day0.AddDate(0, 0, -2)
+
+	snapshots := []CostSnapshot{
+		{ChannelID: 1, TodayCost: 1.1, SampledAt: day2.Add(9 * time.Hour)},
+		{ChannelID: 1, TodayCost: 2.2, SampledAt: day2.Add(18 * time.Hour)},
+		{ChannelID: 2, TodayCost: 0.8, SampledAt: day2.Add(10 * time.Hour)},
+		{ChannelID: 1, TodayCost: 3.5, SampledAt: day1.Add(11 * time.Hour)},
+		{ChannelID: 2, TodayCost: 1.2, SampledAt: day1.Add(13 * time.Hour)},
+		{ChannelID: 2, TodayCost: 1.8, SampledAt: day1.Add(22 * time.Hour)},
+		{ChannelID: 1, TodayCost: 4.0, SampledAt: day0.Add(8 * time.Hour)},
+		{ChannelID: 2, TodayCost: 2.5, SampledAt: day0.Add(21 * time.Hour)},
+	}
+	for _, snapshot := range snapshots {
+		snapshot := snapshot
+		if err := rates.AppendCost(&snapshot); err != nil {
+			t.Fatalf("append cost: %v", err)
+		}
+	}
+
+	got, err := rates.AggregateCostTrend(3)
+	if err != nil {
+		t.Fatalf("aggregate cost trend: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("expected 3 days, got %d", len(got))
+	}
+
+	want := []DailyCostAggregate{
+		{Day: day2, Cost: 3.0},
+		{Day: day1, Cost: 5.3},
+		{Day: day0, Cost: 6.5},
+	}
+	for i := range want {
+		if !got[i].Day.Equal(want[i].Day) {
+			t.Fatalf("day %d mismatch: got %s want %s", i, got[i].Day, want[i].Day)
+		}
+		if got[i].Cost != want[i].Cost {
+			t.Fatalf("cost %d mismatch: got %v want %v", i, got[i].Cost, want[i].Cost)
+		}
+	}
+}
+
+func TestDeleteCostSnapshotsBefore(t *testing.T) {
+	db := openTestDB(t)
+	rates := NewRates(db)
+
+	now := time.Now()
+	oldSnapshot := CostSnapshot{ChannelID: 1, TodayCost: 1.2, SampledAt: now.AddDate(0, 0, -10)}
+	newSnapshot := CostSnapshot{ChannelID: 1, TodayCost: 2.3, SampledAt: now.AddDate(0, 0, -2)}
+	if err := rates.AppendCost(&oldSnapshot); err != nil {
+		t.Fatalf("append old cost: %v", err)
+	}
+	if err := rates.AppendCost(&newSnapshot); err != nil {
+		t.Fatalf("append new cost: %v", err)
+	}
+
+	deleted, err := rates.DeleteCostSnapshotsBefore(now.AddDate(0, 0, -5))
+	if err != nil {
+		t.Fatalf("delete cost snapshots: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted = %d, want 1", deleted)
+	}
+
+	var count int64
+	if err := db.Model(&CostSnapshot{}).Count(&count).Error; err != nil {
+		t.Fatalf("count cost snapshots: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("remaining count = %d, want 1", count)
+	}
+}
+
+func TestTryClaimCooldown(t *testing.T) {
+	db := openTestDB(t)
+	notifications := NewNotifications(db)
+
+	ok, err := notifications.TryClaimCooldown(1, EventBalanceLow, time.Minute)
+	if err != nil {
+		t.Fatalf("first claim: %v", err)
+	}
+	if !ok {
+		t.Fatal("first claim should succeed")
+	}
+
+	ok, err = notifications.TryClaimCooldown(1, EventBalanceLow, time.Minute)
+	if err != nil {
+		t.Fatalf("second claim: %v", err)
+	}
+	if ok {
+		t.Fatal("second claim should be blocked by cooldown")
+	}
+
+	oldTime := time.Now().Add(-2 * time.Minute)
+	if err := db.Model(&NotificationCooldown{}).
+		Where("channel_id = ? AND event = ?", 1, EventBalanceLow).
+		Updates(map[string]any{
+			"last_sent_at": oldTime,
+			"updated_at":   oldTime,
+		}).Error; err != nil {
+		t.Fatalf("age cooldown: %v", err)
+	}
+
+	ok, err = notifications.TryClaimCooldown(1, EventBalanceLow, time.Minute)
+	if err != nil {
+		t.Fatalf("third claim: %v", err)
+	}
+	if !ok {
+		t.Fatal("third claim should succeed after cooldown expires")
+	}
+}
+
+func TestTryClaimCooldownConcurrent(t *testing.T) {
+	db := openTestDB(t)
+	notifications := NewNotifications(db)
+
+	var claimed int32
+	var wg sync.WaitGroup
+
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+
+			ok, err := notifications.TryClaimCooldown(2, EventBalanceLow, time.Minute)
+			if err != nil {
+				t.Errorf("concurrent claim: %v", err)
+				return
+			}
+			if ok {
+				atomic.AddInt32(&claimed, 1)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if claimed != 1 {
+		t.Fatalf("expected exactly one successful claim, got %d", claimed)
+	}
+}
+
+func TestUpdateCosts(t *testing.T) {
+	db := openTestDB(t)
+	channels := NewChannels(db)
+
+	c := &Channel{
+		Name:           "test",
+		Type:           ChannelTypeNewAPI,
+		SiteURL:        "https://example.com",
+		Username:       "u",
+		PasswordCipher: "x",
+		MonitorEnabled: true,
+	}
+	if err := channels.Create(c); err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+
+	if err := channels.UpdateCosts(c.ID, 1.23, 9.87); err != nil {
+		t.Fatalf("update costs: %v", err)
+	}
+
+	got, err := channels.FindByID(c.ID)
+	if err != nil {
+		t.Fatalf("find channel: %v", err)
+	}
+	if got.TodayCost == nil || *got.TodayCost != 1.23 {
+		t.Fatalf("today cost mismatch: %#v", got.TodayCost)
+	}
+	if got.TotalCost == nil || *got.TotalCost != 9.87 {
+		t.Fatalf("total cost mismatch: %#v", got.TotalCost)
+	}
+}
