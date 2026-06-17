@@ -7,6 +7,7 @@ import type {
   BalanceTrendPoint,
   CaptchaConfig,
   Channel,
+  ChannelPage,
   CostTrendPoint,
   DashboardSummary,
   NotificationChannel,
@@ -137,6 +138,10 @@ export function useCostTrend(days = 7) {
 
 export function useChannels() {
   return useApi<Channel[]>("/channels")
+}
+
+export function useChannelsPage(page = 1, pageSize = 9) {
+  return useApi<ChannelPage>(`/channels?page=${page}&page_size=${pageSize}`)
 }
 
 export function useChannelRates(channelID: number | null) {

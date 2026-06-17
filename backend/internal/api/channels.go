@@ -98,6 +98,31 @@ type channelAPIKeyCreateInput = connector.APIKeyCreateRequest
 type channelAPIKeyUpdateInput = connector.APIKeyUpdateRequest
 
 func listChannels(c *gin.Context, d *Deps) {
+	if c.Query("page") != "" || c.Query("page_size") != "" {
+		page, pageSize, err := parseChannelPageQuery(c)
+		if err != nil {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		list, total, err := d.Channels.ListPage(page, pageSize)
+		if err != nil {
+			fail(c, http.StatusInternalServerError, err)
+			return
+		}
+		pages := 1
+		if total > 0 && pageSize != -1 {
+			pages = int((total + int64(pageSize) - 1) / int64(pageSize))
+		}
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{
+			"items":     list,
+			"total":     total,
+			"page":      page,
+			"page_size": pageSize,
+			"pages":     pages,
+		}})
+		return
+	}
+
 	list, err := d.Channels.List()
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err)
@@ -578,6 +603,21 @@ func parsePageQuery(c *gin.Context) (int, int, error) {
 	pageSize, err := strconv.Atoi(c.DefaultQuery("page_size", "20"))
 	if err != nil || pageSize < 1 {
 		return 0, 0, fmt.Errorf("page_size 必须是正整数")
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	return page, pageSize, nil
+}
+
+func parseChannelPageQuery(c *gin.Context) (int, int, error) {
+	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if err != nil || page < 1 {
+		return 0, 0, fmt.Errorf("page 必须是正整数")
+	}
+	pageSize, err := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	if err != nil || pageSize == 0 || pageSize < -1 {
+		return 0, 0, fmt.Errorf("page_size 必须是正整数或 -1")
 	}
 	if pageSize > 100 {
 		pageSize = 100

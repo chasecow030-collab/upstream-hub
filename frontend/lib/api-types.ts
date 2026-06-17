@@ -58,6 +58,14 @@ export interface Channel {
   updated_at: string
 }
 
+export interface ChannelPage {
+  items: Channel[]
+  total: number
+  page: number
+  page_size: number
+  pages: number
+}
+
 export interface CaptchaConfig {
   id: number
   name: string

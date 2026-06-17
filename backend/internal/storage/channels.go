@@ -26,6 +26,27 @@ func (r *Channels) List() ([]Channel, error) {
 	}
 	return list, nil
 }
+func (r *Channels) ListPage(page, pageSize int) ([]Channel, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize <= 0 && pageSize != -1 {
+		pageSize = 20
+	}
+	var total int64
+	if err := r.db.Model(&Channel{}).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	var list []Channel
+	q := r.db.Order("id ASC")
+	if pageSize != -1 {
+		q = q.Offset((page - 1) * pageSize).Limit(pageSize)
+	}
+	if err := q.Find(&list).Error; err != nil {
+		return nil, 0, err
+	}
+	return list, total, nil
+}
 func (r *Channels) ListMonitorEnabled() ([]Channel, error) {
 	var list []Channel
 	if err := r.db.Where("monitor_enabled = ?", true).Find(&list).Error; err != nil {

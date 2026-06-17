@@ -215,6 +215,52 @@ func TestNotificationsLogsPage(t *testing.T) {
 	}
 }
 
+func TestChannelsPageAll(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	db := openTestDB(t)
+	channels := storage.NewChannels(db)
+	for i := 0; i < 3; i++ {
+		if err := channels.Create(&storage.Channel{
+			Name:           "channel-" + strconv.Itoa(i),
+			Type:           storage.ChannelTypeNewAPI,
+			SiteURL:        "https://example.com",
+			Username:       "u",
+			PasswordCipher: "x",
+			MonitorEnabled: true,
+		}); err != nil {
+			t.Fatalf("create channel: %v", err)
+		}
+	}
+
+	r := gin.New()
+	api := r.Group("/api")
+	registerChannels(api, &Deps{Channels: channels})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/channels?page=1&page_size=-1", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		Data struct {
+			Items    []storage.Channel `json:"items"`
+			Total    int64             `json:"total"`
+			PageSize int               `json:"page_size"`
+			Pages    int               `json:"pages"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(resp.Data.Items) != 3 || resp.Data.Total != 3 || resp.Data.PageSize != -1 || resp.Data.Pages != 1 {
+		t.Fatalf("unexpected all page response: %#v", resp.Data)
+	}
+}
+
 func TestAnnouncementsPage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
