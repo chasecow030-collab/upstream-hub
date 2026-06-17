@@ -1,6 +1,6 @@
 /**
  * API response shapes for upstream-hub backend.
- * Keep in sync with backend/internal/storage/*.go and backend/internal/api/*.go.
+ * Keep in sync with backend/storage/*.go and backend/api/*.go.
  */
 
 export type ChannelType = "newapi" | "sub2api"

@@ -2,7 +2,7 @@
 #
 # 三阶段构建：
 #   1) frontend-builder — node + pnpm 跑 `vite build`，产物在 /web/dist
-#   2) go-builder       — 把 dist 拷到 backend/web/dist，go build 通过 //go:embed 嵌入二进制
+#   2) go-builder       — 把 dist 拷到 web/dist，go build 通过 //go:embed 嵌入二进制
 #   3) runtime          — 极小 alpine 镜像只放一个静态二进制
 #
 # 由于第二阶段需要 frontend 产物，构建 context 必须是 repo 根目录：
@@ -32,11 +32,11 @@ FROM golang:1.23-alpine AS go-builder
 WORKDIR /src
 
 # 先 go.mod / go.sum 走缓存
-COPY backend/go.mod backend/go.sum ./
+COPY go.mod go.sum ./
 RUN go mod download
 
-# 然后整份 backend 源码
-COPY backend/ ./
+# 然后整份源码
+COPY . ./
 
 # 关键：把前端 dist 替换掉占位的 web/dist，让 //go:embed 抓到真东西
 RUN rm -rf ./web/dist
@@ -52,10 +52,10 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata wget && \
     adduser -D -u 10001 upstream && \
-    mkdir -p /data && \
-    chown upstream:upstream /data
-USER upstream
+    mkdir -p /app/data && \
+    chown -R upstream:upstream /app
 WORKDIR /app
-COPY --from=go-builder /out/upstream-hub /app/upstream-hub
+COPY --from=go-builder /out/upstream-hub /usr/local/bin/upstream-hub
+USER upstream
 EXPOSE 8418
-ENTRYPOINT ["/app/upstream-hub"]
+ENTRYPOINT ["upstream-hub"]

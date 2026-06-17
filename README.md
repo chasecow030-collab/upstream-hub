@@ -184,6 +184,13 @@ ADMIN_USERNAME=admin
 ADMIN_PASSWORD=请替换为强密码
 ```
 
+Docker 默认把项目根目录映射到容器内 `/app`，读取 `/app/config.yaml`，数据写到 `/app/data`。如果 `config.yaml` 不存在，启动时会基于环境变量和默认值自动生成；如果旧文件还在 `backend/` 下，先移动到项目根目录：
+
+```bash
+mv backend/config.yaml config.yaml
+mv backend/data data
+```
+
 启动：
 
 ```bash
@@ -199,23 +206,23 @@ http://localhost:8080
 默认数据文件在容器内：
 
 ```text
-/data/upstream-hub.db
+/app/data/upstream-hub.db
 ```
 
-该文件由 `upstreamhub-data` volume 持久化。
+宿主机对应文件是项目根目录下的 `data/upstream-hub.db`。
 
 ### 固定镜像版本
 
 默认镜像 Tag 来自 `.env`：
 
 ```env
-UPSTREAMHUB_IMAGE_TAG=latest
+IMAGE_TAG=latest
 ```
 
 生产环境建议锁定具体版本，例如：
 
 ```env
-UPSTREAMHUB_IMAGE_TAG=v0.1.0
+IMAGE_TAG=v0.1.0
 ```
 
 ## MySQL 部署
@@ -242,35 +249,35 @@ MYSQL_PORT=33069
 ### 基础配置
 
 ```env
-UPSTREAMHUB_HTTP_PORT=8080
-UPSTREAMHUB_IMAGE_TAG=latest
-UPSTREAMHUB_SERVER_MODE=release
-UPSTREAMHUB_LOG_LEVEL=info
+HTTP_PORT=8080
+IMAGE_TAG=latest
+SERVER_MODE=release
+LOG_LEVEL=info
 ```
 
-- `UPSTREAMHUB_HTTP_PORT`：宿主机暴露端口。
-- `UPSTREAMHUB_IMAGE_TAG`：镜像版本。
-- `UPSTREAMHUB_SERVER_MODE`：Gin 运行模式，通常为 `release`。
-- `UPSTREAMHUB_LOG_LEVEL`：日志等级。
+- `HTTP_PORT`：宿主机暴露端口。
+- `IMAGE_TAG`：镜像版本。
+- `SERVER_MODE`：Gin 运行模式，通常为 `release`。
+- `LOG_LEVEL`：日志等级。
 
 ### 数据库配置
 
 SQLite：
 
 ```env
-UPSTREAMHUB_DATABASE_DRIVER=sqlite
-UPSTREAMHUB_DATABASE_PATH=/data/upstream-hub.db
+DATABASE_DRIVER=sqlite
+DATABASE_PATH=/app/data/upstream-hub.db
 ```
 
 MySQL：
 
 ```env
-UPSTREAMHUB_DATABASE_DRIVER=mysql
-UPSTREAMHUB_DATABASE_HOST=mysql
-UPSTREAMHUB_DATABASE_PORT=3306
-UPSTREAMHUB_DATABASE_USER=upstreamhub
-UPSTREAMHUB_DATABASE_PASSWORD=change-me
-UPSTREAMHUB_DATABASE_NAME=upstreamhub
+DATABASE_DRIVER=mysql
+DATABASE_HOST=mysql
+DATABASE_PORT=3306
+DATABASE_USER=upstreamhub
+DATABASE_PASSWORD=change-me
+DATABASE_NAME=upstreamhub
 ```
 
 ### 安全与登录
@@ -294,7 +301,6 @@ AUTH_TOKEN_SECRET=
 ### 后端
 
 ```bash
-cd backend
 go run ./cmd/server
 ```
 
@@ -321,7 +327,6 @@ http://127.0.0.1:3010
 ### 验证命令
 
 ```bash
-cd backend
 go test ./...
 ```
 

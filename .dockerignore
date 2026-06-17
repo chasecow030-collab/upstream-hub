@@ -11,15 +11,15 @@
 # Go
 **/bin
 **/*.exe
-backend/upstream-hub
-backend/upstream-hub.exe
+upstream-hub
+upstream-hub.exe
 
 # 本地构建产物：Dockerfile 内部会重新 pnpm build，不要把宿主的 dist 拷进去
 frontend/dist
 
 # 嵌入占位以外的本地 dist 内容
-backend/web/dist/*
-!backend/web/dist/.gitkeep
+web/dist/*
+!web/dist/.gitkeep
 
 # 版本控制 / IDE
 .git
@@ -34,9 +34,10 @@ backend/web/dist/*
 # Env / config
 .env
 .env.local
-backend/config.yaml
+config.yaml
 
 # Volumes / 缓存
+data/
 postgres-data/
 .claude/
 
@@ -45,4 +46,3 @@ docs/
 README.md
 CLAUDE.md
 *.md
-!backend/migrations/*.sql

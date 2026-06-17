@@ -5,13 +5,11 @@
 *.so
 *.dylib
 
-/backend/server
-/backend/bin/
-/backend/tmp/
-/backend/data/
-/backend/config.yaml
-/backend/upstream-hub
-/backend/upstream-hub.exe
+/server
+/bin/
+/tmp/
+/upstream-hub
+/upstream-hub.exe
 
 # Test / coverage
 *.test
@@ -26,8 +24,7 @@ coverage.txt
 # Env / config
 .env
 .env.local
-backend/config.yaml
-!backend/config.example.yaml
+config.yaml
 
 # Logs
 *.log
@@ -41,14 +38,15 @@ frontend/.turbo/
 
 # Embedded frontend dist — 仓库里只保留 .gitkeep 占位，
 # 真实 dist 在 docker build 阶段由 frontend-builder 填充。
-backend/web/dist/*
-!backend/web/dist/.gitkeep
+web/dist/*
+!web/dist/.gitkeep
 
 # OS
 .DS_Store
 Thumbs.db
 
 # Docker volumes
+data/
 postgres-data/
 
 # Claude / AI tooling
@@ -61,7 +59,7 @@ docker-compose.demo.yml
 Caddyfile.demo
 .env.demo
 deploy-demo.sh
-backend/cmd/seed-demo/
+cmd/seed-demo/
 
 # Frontend build info
 frontend/tsconfig.tsbuildinfo
