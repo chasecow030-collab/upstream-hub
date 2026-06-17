@@ -45,6 +45,31 @@ Upstream Hub 是一个面向 NewAPI / Sub2API 上游站点的集中监控与运�
 - 支持按变化百分比过滤小幅变动。
 - 通知订阅可按上游渠道和倍率分组过滤。
 
+### 订阅管理与用量监控
+
+针对 Sub2API 类型上游渠道，提供完整的订阅生命周期管理与用量监控能力：
+
+- 支持查询上游订阅计划与支付方式。
+- 支持购买或续订订阅，根据上游返回的支付方式自动选择二维码、跳转链接或表单提交。
+- 支持查询订阅用量数据，包括日/周/月维度的使用额度上限、已用量、剩余量和剩余百分比。
+- 支持按订阅维度展示到期时间、剩余天数、订阅状态（生效中/已过期/已撤销/已停用）。
+- 支持订阅用量低余量告警通知：
+  - 日剩余百分比低于阈值时触发 `subscription_daily_remaining_low` 事件。
+  - 周剩余百分比低于阈值时触发 `subscription_weekly_remaining_low` 事件。
+  - 月剩余百分比低于阈值时触发 `subscription_monthly_remaining_low` 事件。
+  - 订阅即将到期时触发 `subscription_expiring` 事件。
+- 支持订阅告警冷却，避免同一渠道订阅用量持续偏低时刷屏。
+- 订阅功能仅对 Sub2API 渠道生效，需在渠道配置中启用 `subscription_enabled` 开关。
+- 前端监控页面提供订阅用量摘要卡片和详细弹窗，支持按分组查看各订阅的用量进度条和剩余金额。
+
+### 验证码余额管理
+
+- 支持查询打码平台（CapSolver / 2Captcha / AntiCaptcha / YesCaptcha）的账户余额。
+- 支持手动刷新单个打码平台的余额。
+- 支持批量刷新全部打码平台的余额。
+- 余额信息包括余额数值、余额单位和最后刷新时间，异常时会显示错误信息。
+- 验证码配置列表展示各平台余额状态，方便运维人员及时充值。
+
 ### 上游公告同步
 
 - 支持从 NewAPI 同步公告：
@@ -60,7 +85,8 @@ Upstream Hub 是一个面向 NewAPI / Sub2API 上游站点的集中监控与运�
 - 公告详情弹窗支持 Markdown 渲染。
 - 删除上游渠道时会自动清理该渠道关联公告。
 - 支持按保留天数自动清理过期公告。
-- 公告推送结果会自然出现在“告警动态”中。
+- 公告推送结果会自然出现在”告警动态”中。
+- 支持渠道级公告忽略开关 `ignore_announcements`，关闭后该渠道的上游公告将不会触发通知推送，适用于需要静默特定渠道公告的场景。
 
 ### 通知渠道
 
@@ -104,6 +130,9 @@ Upstream Hub 是一个面向 NewAPI / Sub2API 上游站点的集中监控与运�
 - 支持桌面端优先二维码，移动端优先跳转。
 - 支持兑换码在线兑换。
 - 兑换成功后会根据返回内容展示余额、并发、分组订阅等结果。
+- 兑换对话框支持输入兑换码后即时兑换，结果展示兑换类型、价值、新余额、新并发、分组名称和有效期等信息。
+- Sub2API 渠道额外支持订阅购买与续订，可查询订阅计划（价格、周期、配额、日/周/月额度上限），选择合适的支付方式完成订阅。
+- 充值与订阅支付均支持移动端自适应：移动设备优先跳转支付链接，桌面端优先展示支付二维码。
 
 ### 系统设置
 
@@ -120,6 +149,9 @@ Upstream Hub 是一个面向 NewAPI / Sub2API 上游站点的集中监控与运�
 - 倍率变化通知合并策略。
 - 倍率变化最小推送百分比。
 - 余额低告警冷却时间。
+- 订阅用量日/周/月剩余百分比告警阈值。
+- 订阅到期告警时长阈值。
+- 订阅告警冷却时间。
 - 通知最大重试次数。
 - 通知渠道。
 - 验证码服务。
@@ -435,11 +467,15 @@ Webhook 请求体示例：
 
 ```json
 {
-	"send_key": "sctp_xxx"
+  "uid": "你的 UID",
+  "sendkey": "sctp_xxx"
 }
 ```
 
-填写 ServerChan3 的 SendKey。
+- `uid`：ServerChan3 用户 UID。
+- `sendkey`：ServerChan3 的 SendKey。
+
+消息将通过 `https://{uid}.push.ft07.com/send/{sendkey}.send` 发送，标题为通知主题，正文为通知内容。
 
 ## 订阅规则
 
@@ -474,6 +510,10 @@ Webhook 请求体示例：
 - `login_failed`：登录失败。
 - `captcha_failed`：验证码求解失败。
 - `monitor_failed`：余额、消费或倍率采集失败。
+- `subscription_daily_remaining_low`：订阅日剩余用量低于阈值。
+- `subscription_weekly_remaining_low`：订阅周剩余用量低于阈值。
+- `subscription_monthly_remaining_low`：订阅月剩余用量低于阈值。
+- `subscription_expiring`：订阅即将到期。
 
 ## 上游公告同步说明
 
@@ -553,6 +593,25 @@ GET /api/rate-changes?channel_id=1&page=1&page_size=20
 GET /api/announcements?page=1&page_size=20
 ```
 
+渠道列表分页：
+
+```text
+GET /api/channels?page=1&page_size=20
+GET /api/channels?page=1&page_size=-1  (返回全部)
+```
+
+返回统一分页结构：
+
+```json
+{
+  "items": [],
+  "total": 0,
+  "page": 1,
+  "page_size": 20,
+  "pages": 1
+}
+```
+
 ## API Key 管理说明
 
 API Key 管理依赖上游自身接口，不同上游字段存在差异。
@@ -580,11 +639,118 @@ NewAPI 场景下会适配 NewAPI 的 token 接口。Sub2API 场景下会适配 S
 - 处理二维码支付、跳转支付和表单提交。
 - 展示上游返回的帮助文字和帮助图片。
 
+充值接口：
+
+```text
+GET  /api/channels/:id/recharge-info         查询充值信息
+POST /api/channels/:id/recharge              发起充值
+```
+
 兑换能力：
 
 - 输入兑换码后直接调用上游兑换接口。
 - 成功后展示上游返回的结果。
 - 常见结果包括余额增加、并发增加、分组订阅、有效期等。
+
+兑换接口：
+
+```text
+POST /api/channels/:id/redeem               兑换码兑换
+```
+
+请求体：
+
+```json
+{"code": "your-redeem-code"}
+```
+
+返回示例：
+
+```json
+{
+  "message": "兑换成功",
+  "type": "recharge",
+  "value": 10.00,
+  "new_balance": 50.00,
+  "new_concurrency": 5,
+  "group_name": "default",
+  "validity_days": 30
+}
+```
+
+## 订阅管理说明
+
+订阅管理仅对 Sub2API 渠道生效，需在渠道配置中启用 `subscription_enabled`。
+
+订阅计划查询：
+
+```text
+GET /api/channels/:id/subscription-info
+```
+
+返回上游可用的订阅计划（价格、周期、配额、日/周/月额度上限）和支付方式。
+
+订阅购买/续订：
+
+```text
+POST /api/channels/:id/subscription
+```
+
+请求体：
+
+```json
+{
+  "plan_id": "plan_xxx",
+  "payment_method": "balance",
+  "is_mobile": false
+}
+```
+
+返回支付发起方式（二维码、跳转链接或表单），前端根据设备类型自适应展示。
+
+订阅用量查询：
+
+```text
+GET /api/channels/:id/subscription-usage
+```
+
+返回每个订阅的用量详情：
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "group_id": "g1",
+      "group_name": "default",
+      "status": "active",
+      "starts_at": "2026-01-01T00:00:00Z",
+      "expires_at": "2026-07-01T00:00:00Z",
+      "expires_in_days": 14,
+      "daily": {
+        "limit_usd": 5.00,
+        "used_usd": 2.30,
+        "remaining_usd": 2.70,
+        "remaining_percent": 54.0,
+        "used_percent": 46.0,
+        "window_start": "2026-06-17T00:00:00Z",
+        "resets_at": "2026-06-18T00:00:00Z",
+        "resets_in_seconds": 21600
+      },
+      "weekly": { "...": "同上结构" },
+      "monthly": { "...": "同上结构" }
+    }
+  ]
+}
+```
+
+订阅状态说明：
+
+- `active`：生效中
+- `expired`：已过期
+- `revoked`：已撤销
+- `disabled`：已停用
+- `unknown`：未知
 
 ## 验证码服务
 
@@ -599,12 +765,56 @@ NewAPI 场景下会适配 NewAPI 的 token 接口。Sub2API 场景下会适配 S
 
 配置步骤：
 
-1. 在“系统设置 -> 验证码服务”新增 provider。
+1. 在”系统设置 -> 验证码服务”新增 provider。
 2. 填写 API Key 和可选 endpoint。
 3. 在渠道配置中启用 Turnstile，并选择对应验证码服务。
 4. 后续登录上游时会自动拉取 site key 并调用 provider 求解。
 
 Token/Cookie 模式不需要验证码服务。
+
+验证码余额管理接口：
+
+```text
+GET    /api/captcha-configs                    列出全部验证码配置（含余额信息）
+POST   /api/captcha-configs                    新增验证码配置
+PUT    /api/captcha-configs/:id                更新验证码配置
+POST   /api/captcha-configs/:id/refresh-balance 手动刷新余额
+DELETE /api/captcha-configs/:id                删除验证码配置
+```
+
+余额刷新会向对应打码平台查询账户余额，更新 `last_balance`（余额数值）、`balance_unit`（货币单位，如 usd/points）、`balance_at`（刷新时间）字段。查询失败时 `balance_error` 字段会记录错误信息。
+
+## SSE 实时进度推送
+
+部分操作耗时较长（如测试登录、批量同步余额和倍率），后端通过 Server-Sent Events（SSE）向前端推送实时进度：
+
+- 测试登录时会推送登录进度、Turnstile 求解状态和最终结果。
+- 单渠道同步会串行推送余额同步和倍率同步的进度。
+- 全量同步会推送每个渠道的同步进度，附带渠道索引（当前数/总数）。
+- 前端通过 `ReadableStream` 消费 SSE 事件流，在 UI 中实时展示进度状态和结果摘要。
+
+SSE 接口：
+
+```text
+POST /api/channels/:id/test-login              测试登录（SSE）
+POST /api/channels/:id/sync                    单渠道同步（SSE）
+POST /api/channels/sync-all                    全量同步（SSE）
+```
+
+响应格式为 `text/event-stream`，每行格式：
+
+```text
+data: {“event”:”progress”,”message”:”...”,”step”:1,”total”:3,”ok”:true}
+```
+
+## 运行时配置热重载
+
+系统设置页支持运行时热重载，无需重启服务即可使配置生效：
+
+- 可热重载的配置模块：`auth`（登录鉴权）、`scheduler`（调度器）、`notifications`（通知策略）、`retention`（数据保留）。
+- 点击”应用配置”后，调度器会按新的 cron 间隔重启，通知策略（合并策略、最小变化百分比、订阅告警阈值、冷却时间等）会即时更新。
+- 验证码服务和通知渠道的增删改本身即写库实时生效，无需额外应用。
+- 其他配置（如数据库连接、HTTP 端口、日志等级）需要重启服务。
 
 ## 调度与保留策略
 
@@ -612,6 +822,8 @@ Token/Cookie 模式不需要验证码服务。
 
 - 余额同步：每 15 分钟。
 - 倍率同步：每 30 分钟。
+- 订阅用量检查：随余额同步执行，对启用订阅的 Sub2API 渠道自动采集用量并触发低余量/到期告警。
+- 验证码余额刷新：随调度自动刷新，也可手动刷新。
 - 历史清理：每天凌晨执行。
 
 默认保留策略：
@@ -619,10 +831,18 @@ Token/Cookie 模式不需要验证码服务。
 - 监控日志保留 30 天。
 - 余额快照保留 90 天。
 - 通知日志保留 90 天。
-- 上游公告按“公告保留天数”清理，0 表示不清理。
+- 上游公告按”公告保留天数”清理，0 表示不清理。
 - 倍率变化日志默认不清理。
 
-这些配置可以在系统设置页调整，也可以通过配置文件和环境变量管理。点击“应用配置”后，`auth`、`scheduler`、`notifications`、`retention` 会立即生效，调度器会按新配置重启。
+这些配置可以在系统设置页调整，也可以通过配置文件和环境变量管理。点击”应用配置”后，`auth`、`scheduler`、`notifications`、`retention` 会立即生效，调度器会按新配置重启。
+
+订阅告警阈值配置（在系统设置 -> 通知配置中调整）：
+
+- `subscriptionDailyRemainingThresholdPct`：日剩余百分比告警阈值，默认 20（即日用量超过 80% 时告警）。
+- `subscriptionWeeklyRemainingThresholdPct`：周剩余百分比告警阈值，默认 20。
+- `subscriptionMonthlyRemainingThresholdPct`：月剩余百分比告警阈值，默认 20。
+- `subscriptionExpiryThresholdHours`：订阅到期告警时长阈值（小时），默认 72（即距到期不足 72 小时时告警）。
+- `subscriptionAlertCooldownMinutes`：订阅告警冷却时间（分钟），默认 360。
 
 ## 数据安全说明
 
