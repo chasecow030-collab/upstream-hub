@@ -45,30 +45,32 @@ func registerChannels(g *gin.RouterGroup, d *Deps) {
 }
 
 type channelInput struct {
-	Name             string                 `json:"name" binding:"required"`
-	Type             storage.ChannelType    `json:"type" binding:"required"`
-	SiteURL          string                 `json:"site_url" binding:"required"`
-	Username         string                 `json:"username"`
-	Password         string                 `json:"password"`
-	CredentialMode   storage.CredentialMode `json:"credential_mode"`
-	TokenCredential  string                 `json:"token_credential"` // JSON：token 模式时填写
-	TurnstileEnabled bool                   `json:"turnstile_enabled"`
-	CaptchaConfigID  *uint                  `json:"captcha_config_id"`
-	BalanceThreshold float64                `json:"balance_threshold"`
-	MonitorEnabled   bool                   `json:"monitor_enabled"`
+	Name                string                 `json:"name" binding:"required"`
+	Type                storage.ChannelType    `json:"type" binding:"required"`
+	SiteURL             string                 `json:"site_url" binding:"required"`
+	Username            string                 `json:"username"`
+	Password            string                 `json:"password"`
+	CredentialMode      storage.CredentialMode `json:"credential_mode"`
+	TokenCredential     string                 `json:"token_credential"` // JSON：token 模式时填写
+	TurnstileEnabled    bool                   `json:"turnstile_enabled"`
+	IgnoreAnnouncements bool                   `json:"ignore_announcements"`
+	CaptchaConfigID     *uint                  `json:"captcha_config_id"`
+	BalanceThreshold    float64                `json:"balance_threshold"`
+	MonitorEnabled      bool                   `json:"monitor_enabled"`
 }
 
 type channelUpdateInput struct {
-	Name             *string                 `json:"name"`
-	SiteURL          *string                 `json:"site_url"`
-	Username         *string                 `json:"username"`
-	Password         *string                 `json:"password"`
-	CredentialMode   *storage.CredentialMode `json:"credential_mode"`
-	TokenCredential  *string                 `json:"token_credential"`
-	TurnstileEnabled *bool                   `json:"turnstile_enabled"`
-	CaptchaConfigID  *uint                   `json:"captcha_config_id"`
-	BalanceThreshold *float64                `json:"balance_threshold"`
-	MonitorEnabled   *bool                   `json:"monitor_enabled"`
+	Name                *string                 `json:"name"`
+	SiteURL             *string                 `json:"site_url"`
+	Username            *string                 `json:"username"`
+	Password            *string                 `json:"password"`
+	CredentialMode      *storage.CredentialMode `json:"credential_mode"`
+	TokenCredential     *string                 `json:"token_credential"`
+	TurnstileEnabled    *bool                   `json:"turnstile_enabled"`
+	IgnoreAnnouncements *bool                   `json:"ignore_announcements"`
+	CaptchaConfigID     *uint                   `json:"captcha_config_id"`
+	BalanceThreshold    *float64                `json:"balance_threshold"`
+	MonitorEnabled      *bool                   `json:"monitor_enabled"`
 }
 
 type channelRedeemInput struct {
@@ -100,17 +102,18 @@ func createChannel(c *gin.Context, d *Deps) {
 		return
 	}
 	created, err := d.ChannelSvc.Create(channel.CreateInput{
-		Name:             in.Name,
-		Type:             in.Type,
-		SiteURL:          in.SiteURL,
-		Username:         in.Username,
-		Password:         in.Password,
-		CredentialMode:   in.CredentialMode,
-		TokenCredential:  in.TokenCredential,
-		TurnstileEnabled: in.TurnstileEnabled,
-		CaptchaConfigID:  in.CaptchaConfigID,
-		BalanceThreshold: in.BalanceThreshold,
-		MonitorEnabled:   in.MonitorEnabled,
+		Name:                in.Name,
+		Type:                in.Type,
+		SiteURL:             in.SiteURL,
+		Username:            in.Username,
+		Password:            in.Password,
+		CredentialMode:      in.CredentialMode,
+		TokenCredential:     in.TokenCredential,
+		TurnstileEnabled:    in.TurnstileEnabled,
+		IgnoreAnnouncements: in.IgnoreAnnouncements,
+		CaptchaConfigID:     in.CaptchaConfigID,
+		BalanceThreshold:    in.BalanceThreshold,
+		MonitorEnabled:      in.MonitorEnabled,
 	})
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err)
@@ -145,16 +148,17 @@ func updateChannel(c *gin.Context, d *Deps) {
 		return
 	}
 	updated, err := d.ChannelSvc.Update(id, channel.UpdateInput{
-		Name:             in.Name,
-		SiteURL:          in.SiteURL,
-		Username:         in.Username,
-		Password:         in.Password,
-		CredentialMode:   in.CredentialMode,
-		TokenCredential:  in.TokenCredential,
-		TurnstileEnabled: in.TurnstileEnabled,
-		CaptchaConfigID:  in.CaptchaConfigID,
-		BalanceThreshold: in.BalanceThreshold,
-		MonitorEnabled:   in.MonitorEnabled,
+		Name:                in.Name,
+		SiteURL:             in.SiteURL,
+		Username:            in.Username,
+		Password:            in.Password,
+		CredentialMode:      in.CredentialMode,
+		TokenCredential:     in.TokenCredential,
+		TurnstileEnabled:    in.TurnstileEnabled,
+		IgnoreAnnouncements: in.IgnoreAnnouncements,
+		CaptchaConfigID:     in.CaptchaConfigID,
+		BalanceThreshold:    in.BalanceThreshold,
+		MonitorEnabled:      in.MonitorEnabled,
 	})
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err)

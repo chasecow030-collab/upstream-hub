@@ -256,6 +256,9 @@ func (s *Service) syncAnnouncements(ctx context.Context, c *storage.Channel, res
 	if s.announcements == nil {
 		return nil
 	}
+	if c.IgnoreAnnouncements {
+		return nil
+	}
 	items, err := conn.GetAnnouncements(ctx, resolved, session)
 	if err != nil {
 		return err

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -538,7 +539,7 @@ func findFirstJSONBody(s string) string {
 	return ""
 }
 
-func TestDeleteChannelDeletesAnnouncements(t *testing.T) {
+func TestDeleteChannelKeepsAnnouncements(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	db := openTestDB(t)
@@ -552,7 +553,7 @@ func TestDeleteChannelDeletesAnnouncements(t *testing.T) {
 	if err != nil {
 		t.Fatalf("cipher: %v", err)
 	}
-	channelSvc := channel.NewService(channels, authSessions, captchas, announcements, rates, monLogs, cipher)
+	channelSvc := channel.NewService(channels, authSessions, captchas, rates, monLogs, cipher)
 
 	if err := channels.Create(&storage.Channel{
 		ID:             1,
@@ -588,7 +589,68 @@ func TestDeleteChannelDeletesAnnouncements(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list announcements: %v", err)
 	}
-	if total != 0 || len(list) != 0 {
-		t.Fatalf("announcements not deleted: total=%d list=%#v", total, list)
+	if total != 1 || len(list) != 1 {
+		t.Fatalf("announcements should be kept: total=%d list=%#v", total, list)
+	}
+}
+
+func TestChannelCreateAndUpdateIgnoreAnnouncements(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	db := openTestDB(t)
+	channels := storage.NewChannels(db)
+	rates := storage.NewRates(db)
+	notifies := storage.NewNotifications(db)
+	authSessions := storage.NewAuthSessions(db)
+	captchas := storage.NewCaptchas(db)
+	monLogs := storage.NewMonitorLogs(db)
+	cipher, err := crypto.NewCipher("test-secret")
+	if err != nil {
+		t.Fatalf("cipher: %v", err)
+	}
+	channelSvc := channel.NewService(channels, authSessions, captchas, rates, monLogs, cipher)
+
+	r := gin.New()
+	api := r.Group("/api")
+	registerChannels(api, &Deps{Channels: channels, ChannelSvc: channelSvc, Notifies: notifies})
+
+	createReq := httptest.NewRequest(http.MethodPost, "/api/channels", strings.NewReader(`{
+		"name":"demo",
+		"type":"newapi",
+		"site_url":"https://a.example.com",
+		"username":"u",
+		"password":"p",
+		"ignore_announcements":true
+	}`))
+	createReq.Header.Set("Content-Type", "application/json")
+	createRec := httptest.NewRecorder()
+	r.ServeHTTP(createRec, createReq)
+	if createRec.Code != http.StatusOK {
+		t.Fatalf("create status = %d body = %s", createRec.Code, createRec.Body.String())
+	}
+
+	ch, err := channels.FindByID(1)
+	if err != nil {
+		t.Fatalf("find channel: %v", err)
+	}
+	if !ch.IgnoreAnnouncements {
+		t.Fatalf("ignore_announcements = false, want true")
+	}
+
+	updateReq := httptest.NewRequest(http.MethodPut, "/api/channels/1", strings.NewReader(`{
+		"ignore_announcements":false
+	}`))
+	updateReq.Header.Set("Content-Type", "application/json")
+	updateRec := httptest.NewRecorder()
+	r.ServeHTTP(updateRec, updateReq)
+	if updateRec.Code != http.StatusOK {
+		t.Fatalf("update status = %d body = %s", updateRec.Code, updateRec.Body.String())
+	}
+	ch, err = channels.FindByID(1)
+	if err != nil {
+		t.Fatalf("find channel: %v", err)
+	}
+	if ch.IgnoreAnnouncements {
+		t.Fatalf("ignore_announcements = true, want false")
 	}
 }

@@ -123,7 +123,7 @@ func TestRefreshRatesSyncAnnouncementsAndNotify(t *testing.T) {
 		t.Fatalf("create channel: %v", err)
 	}
 
-	channelSvc := channel.NewService(channels, authSessions, captchas, announcements, rates, monitorLogs, cipher)
+	channelSvc := channel.NewService(channels, authSessions, captchas, rates, monitorLogs, cipher)
 	dispatcher := notify.NewDispatcher(notifies, cipher, slog.New(slog.NewTextHandler(io.Discard, nil)), notify.Policy{
 		SendMaxAttempts: 1,
 	})
@@ -149,6 +149,86 @@ func TestRefreshRatesSyncAnnouncementsAndNotify(t *testing.T) {
 	}
 	if len(logs) != 1 || logs[0].Event != storage.EventAnnouncement || !logs[0].Success {
 		t.Fatalf("logs = %#v", logs)
+	}
+}
+
+func TestRefreshRatesSkipsAnnouncementsWhenIgnored(t *testing.T) {
+	db := openTestDB(t)
+	channels := storage.NewChannels(db)
+	authSessions := storage.NewAuthSessions(db)
+	captchas := storage.NewCaptchas(db)
+	announcements := storage.NewUpstreamAnnouncements(db)
+	rates := storage.NewRates(db)
+	monitorLogs := storage.NewMonitorLogs(db)
+	notifies := storage.NewNotifications(db)
+	cipher, err := crypto.NewCipher("secret")
+	if err != nil {
+		t.Fatalf("cipher: %v", err)
+	}
+
+	if err := notifies.CreateChannel(&storage.NotificationChannel{
+		Name:         "webhook",
+		Type:         storage.NotifyWebhook,
+		ConfigCipher: mustEncrypt(t, cipher, `{"url":"http://example.com"}`),
+	}); err != nil {
+		t.Fatalf("create notify channel: %v", err)
+	}
+
+	var statusCalls atomic.Int32
+	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/status":
+			statusCalls.Add(1)
+			_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"quota_per_unit":500000,"announcements":[{"id":1,"title":"公告一","content":"首次公告","type":"warning","publishDate":"2026-01-02T03:04:05Z","updated_at":"2026-01-02T03:04:05Z"}]}}`))
+		case "/api/user/self":
+			_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"quota":1000000,"used_quota":500000}}`))
+		case "/api/user/self/groups":
+			_, _ = w.Write([]byte(`{"success":true,"message":"","data":{"default":{"ratio":1,"desc":"default"}}}`))
+		case "/api/notice":
+			_, _ = w.Write([]byte(`{"success":true,"message":"","data":""}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer apiSrv.Close()
+
+	ch := &storage.Channel{
+		Name:                "demo",
+		Type:                storage.ChannelTypeNewAPI,
+		SiteURL:             apiSrv.URL,
+		Username:            "u",
+		PasswordCipher:      mustEncrypt(t, cipher, `{"cookie":"session=1","user_id":"7"}`),
+		CredentialMode:      storage.CredentialModeToken,
+		MonitorEnabled:      true,
+		IgnoreAnnouncements: true,
+	}
+	if err := channels.Create(ch); err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+
+	channelSvc := channel.NewService(channels, authSessions, captchas, rates, monitorLogs, cipher)
+	dispatcher := notify.NewDispatcher(notifies, cipher, slog.New(slog.NewTextHandler(io.Discard, nil)), notify.Policy{SendMaxAttempts: 1})
+	svc := NewService(channels, announcements, rates, monitorLogs, channelSvc, dispatcher, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	if err := svc.RefreshRates(context.Background(), ch); err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	list, total, err := announcements.ListPage(1, 10)
+	if err != nil {
+		t.Fatalf("list announcements: %v", err)
+	}
+	if total != 0 || len(list) != 0 {
+		t.Fatalf("announcements should be skipped: total=%d list=%#v", total, list)
+	}
+	if got := statusCalls.Load(); got != 0 {
+		t.Fatalf("status calls = %d, want 0", got)
+	}
+	logs, err := notifies.ListLogs(10)
+	if err != nil {
+		t.Fatalf("list logs: %v", err)
+	}
+	if len(logs) != 0 {
+		t.Fatalf("notification logs = %#v", logs)
 	}
 }
 

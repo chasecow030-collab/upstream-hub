@@ -38,17 +38,18 @@ const (
 //
 // 复用 PasswordCipher 而不新增 TokenCipher 是为了让现有的 GORM 行 / 加密路径 / 迁移流程零变动。
 type Channel struct {
-	ID               uint           `gorm:"primaryKey" json:"id"`
-	Name             string         `gorm:"size:128;not null;uniqueIndex" json:"name"`
-	Type             ChannelType    `gorm:"size:32;not null;index" json:"type"`
-	SiteURL          string         `gorm:"size:512;not null" json:"site_url"`
-	Username         string         `gorm:"size:256;not null" json:"username"`
-	PasswordCipher   string         `gorm:"size:4096;not null" json:"-"`
-	CredentialMode   CredentialMode `gorm:"size:16;not null;default:'password'" json:"credential_mode"`
-	TurnstileEnabled bool           `gorm:"default:false" json:"turnstile_enabled"`
-	CaptchaConfigID  *uint          `json:"captcha_config_id,omitempty"`
-	BalanceThreshold float64        `gorm:"default:0" json:"balance_threshold"`
-	MonitorEnabled   bool           `gorm:"default:true" json:"monitor_enabled"`
+	ID                  uint           `gorm:"primaryKey" json:"id"`
+	Name                string         `gorm:"size:128;not null;uniqueIndex" json:"name"`
+	Type                ChannelType    `gorm:"size:32;not null;index" json:"type"`
+	SiteURL             string         `gorm:"size:512;not null" json:"site_url"`
+	Username            string         `gorm:"size:256;not null" json:"username"`
+	PasswordCipher      string         `gorm:"size:4096;not null" json:"-"`
+	CredentialMode      CredentialMode `gorm:"size:16;not null;default:'password'" json:"credential_mode"`
+	TurnstileEnabled    bool           `gorm:"default:false" json:"turnstile_enabled"`
+	IgnoreAnnouncements bool           `gorm:"default:false" json:"ignore_announcements"`
+	CaptchaConfigID     *uint          `json:"captcha_config_id,omitempty"`
+	BalanceThreshold    float64        `gorm:"default:0" json:"balance_threshold"`
+	MonitorEnabled      bool           `gorm:"default:true" json:"monitor_enabled"`
 
 	// 最近一次采集结果（聚合视图，便于列表页直接展示）
 	LastBalance   *float64   `json:"last_balance,omitempty"`

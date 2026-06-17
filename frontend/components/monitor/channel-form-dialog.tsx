@@ -64,6 +64,7 @@ interface FormState {
   balance_threshold: string
   monitor_enabled: boolean
   turnstile_enabled: boolean
+  ignore_announcements: boolean
   captcha_config_id: string // "" 表示不绑定
 }
 
@@ -81,6 +82,7 @@ function initialState(c?: Channel | null): FormState {
     balance_threshold: c?.balance_threshold != null ? String(c.balance_threshold) : "0",
     monitor_enabled: c?.monitor_enabled ?? true,
     turnstile_enabled: c?.turnstile_enabled ?? false,
+    ignore_announcements: c?.ignore_announcements ?? false,
     captcha_config_id: c?.captcha_config_id != null ? String(c.captcha_config_id) : "",
   }
 }
@@ -180,6 +182,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
           balance_threshold: threshold,
           monitor_enabled: form.monitor_enabled,
           turnstile_enabled: !isTokenMode && form.turnstile_enabled,
+          ignore_announcements: form.ignore_announcements,
           captcha_config_id: captchaConfigID,
         }
         if (!isTokenMode && form.password) body.password = form.password
@@ -202,6 +205,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
             balance_threshold: threshold,
             monitor_enabled: form.monitor_enabled,
             turnstile_enabled: !isTokenMode && form.turnstile_enabled,
+            ignore_announcements: form.ignore_announcements,
             captcha_config_id: captchaConfigID,
           }),
         })
@@ -441,6 +445,18 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
             <Switch
               checked={form.monitor_enabled}
               onCheckedChange={(v) => setForm({ ...form, monitor_enabled: v })}
+              disabled={submitting}
+            />
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+            <div>
+              <p className="text-sm font-medium">忽略公告</p>
+              <p className="text-xs text-muted-foreground">开启后不会拉取该渠道公告</p>
+            </div>
+            <Switch
+              checked={form.ignore_announcements}
+              onCheckedChange={(v) => setForm({ ...form, ignore_announcements: v })}
               disabled={submitting}
             />
           </div>

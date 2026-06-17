@@ -40,6 +40,7 @@ export interface Channel {
   username: string
   credential_mode: CredentialMode
   turnstile_enabled: boolean
+  ignore_announcements: boolean
   captcha_config_id?: number | null
   balance_threshold: number
   monitor_enabled: boolean

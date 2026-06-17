@@ -30,7 +30,6 @@ type Service struct {
 	Channels     *storage.Channels
 	AuthSessions *storage.AuthSessions
 	Captchas     *storage.Captchas
-	Announcements *storage.UpstreamAnnouncements
 	Rates        *storage.Rates
 	MonitorLogs  *storage.MonitorLogs
 	Cipher       *crypto.Cipher
@@ -40,7 +39,6 @@ func NewService(
 	channels *storage.Channels,
 	authSessions *storage.AuthSessions,
 	captchas *storage.Captchas,
-	announcements *storage.UpstreamAnnouncements,
 	rates *storage.Rates,
 	monitorLogs *storage.MonitorLogs,
 	cipher *crypto.Cipher,
@@ -49,7 +47,6 @@ func NewService(
 		Channels:     channels,
 		AuthSessions: authSessions,
 		Captchas:     captchas,
-		Announcements: announcements,
 		Rates:        rates,
 		MonitorLogs:  monitorLogs,
 		Cipher:       cipher,
@@ -76,17 +73,18 @@ type Sub2APITokenCredential struct {
 //   - password: Password 必填；Username 为登录账号
 //   - token:    TokenCredential 必填（已序列化为 JSON 字符串）；Username 仅作展示备注
 type CreateInput struct {
-	Name             string
-	Type             storage.ChannelType
-	SiteURL          string
-	Username         string
-	Password         string
-	CredentialMode   storage.CredentialMode
-	TokenCredential  string // JSON：password 模式时为空
-	TurnstileEnabled bool
-	CaptchaConfigID  *uint
-	BalanceThreshold float64
-	MonitorEnabled   bool
+	Name                string
+	Type                storage.ChannelType
+	SiteURL             string
+	Username            string
+	Password            string
+	CredentialMode      storage.CredentialMode
+	TokenCredential     string // JSON：password 模式时为空
+	TurnstileEnabled    bool
+	IgnoreAnnouncements bool
+	CaptchaConfigID     *uint
+	BalanceThreshold    float64
+	MonitorEnabled      bool
 }
 
 func (s *Service) Create(in CreateInput) (*storage.Channel, error) {
@@ -107,16 +105,17 @@ func (s *Service) Create(in CreateInput) (*storage.Channel, error) {
 		return nil, fmt.Errorf("encrypt credential: %w", err)
 	}
 	c := &storage.Channel{
-		Name:             in.Name,
-		Type:             in.Type,
-		SiteURL:          in.SiteURL,
-		Username:         in.Username,
-		PasswordCipher:   enc,
-		CredentialMode:   mode,
-		TurnstileEnabled: in.TurnstileEnabled && mode == storage.CredentialModePassword, // token 模式不需要打码
-		CaptchaConfigID:  in.CaptchaConfigID,
-		BalanceThreshold: in.BalanceThreshold,
-		MonitorEnabled:   in.MonitorEnabled,
+		Name:                in.Name,
+		Type:                in.Type,
+		SiteURL:             in.SiteURL,
+		Username:            in.Username,
+		PasswordCipher:      enc,
+		CredentialMode:      mode,
+		TurnstileEnabled:    in.TurnstileEnabled && mode == storage.CredentialModePassword, // token 模式不需要打码
+		IgnoreAnnouncements: in.IgnoreAnnouncements,
+		CaptchaConfigID:     in.CaptchaConfigID,
+		BalanceThreshold:    in.BalanceThreshold,
+		MonitorEnabled:      in.MonitorEnabled,
 	}
 	if mode == storage.CredentialModeToken {
 		// token 模式不依赖打码 provider
@@ -130,16 +129,17 @@ func (s *Service) Create(in CreateInput) (*storage.Channel, error) {
 
 // UpdateInput 编辑渠道的可选字段。Password / TokenCredential 为空表示不修改凭据。
 type UpdateInput struct {
-	Name             *string
-	SiteURL          *string
-	Username         *string
-	Password         *string
-	CredentialMode   *storage.CredentialMode
-	TokenCredential  *string // JSON
-	TurnstileEnabled *bool
-	CaptchaConfigID  *uint
-	BalanceThreshold *float64
-	MonitorEnabled   *bool
+	Name                *string
+	SiteURL             *string
+	Username            *string
+	Password            *string
+	CredentialMode      *storage.CredentialMode
+	TokenCredential     *string // JSON
+	TurnstileEnabled    *bool
+	IgnoreAnnouncements *bool
+	CaptchaConfigID     *uint
+	BalanceThreshold    *float64
+	MonitorEnabled      *bool
 }
 
 func (s *Service) Update(id uint, in UpdateInput) (*storage.Channel, error) {
@@ -206,6 +206,9 @@ func (s *Service) Update(id uint, in UpdateInput) (*storage.Channel, error) {
 
 	if in.TurnstileEnabled != nil {
 		c.TurnstileEnabled = *in.TurnstileEnabled && finalMode == storage.CredentialModePassword
+	}
+	if in.IgnoreAnnouncements != nil {
+		c.IgnoreAnnouncements = *in.IgnoreAnnouncements
 	}
 	if in.CaptchaConfigID != nil {
 		if finalMode == storage.CredentialModePassword {
@@ -283,9 +286,6 @@ func validateCredential(channelType storage.ChannelType, mode storage.Credential
 
 func (s *Service) Delete(id uint) error {
 	_ = s.AuthSessions.Delete(id)
-	if s.Announcements != nil {
-		_, _ = s.Announcements.DeleteByChannel(id)
-	}
 	return s.Channels.Delete(id)
 }
 
