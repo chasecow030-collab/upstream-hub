@@ -5,6 +5,7 @@
 *.so
 *.dylib
 
+/backend/server
 /backend/bin/
 /backend/tmp/
 /backend/data/
