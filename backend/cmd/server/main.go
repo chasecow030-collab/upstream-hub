@@ -107,7 +107,7 @@ func main() {
 	monitorSvc := monitor.NewService(channels, announcements, rates, monLogs, channelSvc, dispatcher, log)
 
 	schedulerFactory := func(scfg config.SchedulerConfig) *scheduler.Scheduler {
-		return scheduler.New(scfg, monitorSvc, monLogs, rates, notifies, announcements, log)
+		return scheduler.New(scfg, monitorSvc, monLogs, rates, notifies, announcements, captchas, cipher, log)
 	}
 	sch := schedulerFactory(cfg.Scheduler)
 	if err := sch.Start(); err != nil {

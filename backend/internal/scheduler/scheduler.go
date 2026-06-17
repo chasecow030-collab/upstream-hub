@@ -7,20 +7,24 @@ import (
 	"time"
 
 	"github.com/robfig/cron/v3"
+	"github.com/worryzyy/upstream-hub/internal/captcha"
 	"github.com/worryzyy/upstream-hub/internal/config"
+	"github.com/worryzyy/upstream-hub/internal/crypto"
 	"github.com/worryzyy/upstream-hub/internal/monitor"
 	"github.com/worryzyy/upstream-hub/internal/storage"
 )
 
 type Scheduler struct {
-	cfg      config.SchedulerConfig
-	log      *slog.Logger
-	cron     *cron.Cron
-	monitor  *monitor.Service
-	monLogs  *storage.MonitorLogs
-	rates    *storage.Rates
-	notifies *storage.Notifications
+	cfg           config.SchedulerConfig
+	log           *slog.Logger
+	cron          *cron.Cron
+	monitor       *monitor.Service
+	monLogs       *storage.MonitorLogs
+	rates         *storage.Rates
+	notifies      *storage.Notifications
 	announcements *storage.UpstreamAnnouncements
+	captchas      *storage.Captchas
+	cipher        *crypto.Cipher
 }
 
 func New(
@@ -30,6 +34,8 @@ func New(
 	rates *storage.Rates,
 	notifies *storage.Notifications,
 	announcements *storage.UpstreamAnnouncements,
+	captchas *storage.Captchas,
+	cipher *crypto.Cipher,
 	log *slog.Logger,
 ) *Scheduler {
 	return &Scheduler{
@@ -41,6 +47,8 @@ func New(
 		rates:         rates,
 		notifies:      notifies,
 		announcements: announcements,
+		captchas:      captchas,
+		cipher:        cipher,
 	}
 }
 
@@ -80,6 +88,11 @@ func (s *Scheduler) runBalance() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	s.monitor.ScanAllBalances(ctx)
+	if s.captchas != nil && s.cipher != nil {
+		if _, err := captcha.RefreshAllBalances(ctx, s.captchas, s.cipher, s.log); err != nil {
+			s.log.Warn("refresh captcha balances failed", "err", err)
+		}
+	}
 }
 
 func (s *Scheduler) runRates() {

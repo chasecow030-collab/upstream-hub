@@ -100,6 +100,10 @@ type CaptchaConfig struct {
 	Endpoint     string              `gorm:"size:512" json:"endpoint,omitempty"`
 	Extra        string              `gorm:"type:text" json:"extra,omitempty"`
 	Enabled      bool                `gorm:"default:true" json:"enabled"`
+	LastBalance  *float64            `json:"last_balance,omitempty"`
+	BalanceUnit  string              `gorm:"size:32" json:"balance_unit,omitempty"`
+	BalanceAt    *time.Time          `json:"balance_at,omitempty"`
+	BalanceError string              `gorm:"type:text" json:"balance_error,omitempty"`
 	CreatedAt    time.Time           `json:"created_at"`
 	UpdatedAt    time.Time           `json:"updated_at"`
 	DeletedAt    gorm.DeletedAt      `gorm:"index" json:"-"`

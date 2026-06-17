@@ -65,6 +65,10 @@ export interface CaptchaConfig {
   endpoint?: string
   extra?: string
   enabled: boolean
+  last_balance?: number | null
+  balance_unit?: string
+  balance_at?: string | null
+  balance_error?: string
   created_at: string
   updated_at: string
 }

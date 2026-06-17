@@ -6,6 +6,7 @@ import {
   KeyRound,
   PencilLine,
   Plus,
+  RefreshCw,
   Send,
   ShieldCheck,
   Trash2,
@@ -29,7 +30,7 @@ import type {
   NotificationChannelType,
   SystemConfig,
 } from "@/lib/api-types";
-import { relativeTime } from "@/lib/format";
+import { decimal, money, relativeTime } from "@/lib/format";
 import {
   useCaptchaConfigs,
   useDashboardSummary,
@@ -152,6 +153,24 @@ export default function SettingsPage() {
       captchas.refetch();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "删除失败");
+    } finally {
+      setBusyCaptchaID(null);
+    }
+  }
+
+  async function handleRefreshCaptchaBalance(item: CaptchaConfig) {
+    setBusyCaptchaID(item.id);
+    try {
+      await apiFetch(`/captcha-configs/${item.id}/refresh-balance`, {
+        method: "POST",
+      });
+      toast.success(`已更新 ${item.name} 剩余额度`);
+      refresh();
+      captchas.refetch();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "更新失败");
+      refresh();
+      captchas.refetch();
     } finally {
       setBusyCaptchaID(null);
     }
@@ -943,8 +962,36 @@ export default function SettingsPage() {
                             ? `自定义 Endpoint：${item.endpoint}`
                             : "使用平台默认 Endpoint"}
                         </p>
+                        <p
+                          className={cn(
+                            "text-xs",
+                            item.balance_error
+                              ? "text-destructive"
+                              : "text-muted-foreground",
+                          )}
+                        >
+                          剩余额度：{formatCaptchaBalance(item)}
+                          {item.balance_error
+                            ? ` · ${item.balance_error}`
+                            : item.balance_at
+                              ? ` · 更新于 ${relativeTime(item.balance_at)}`
+                              : " · 未更新"}
+                        </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          disabled={busyCaptchaID === item.id}
+                          onClick={() => handleRefreshCaptchaBalance(item)}
+                        >
+                          <RefreshCw
+                            className={cn(
+                              "size-4",
+                              busyCaptchaID === item.id ? "animate-spin" : "",
+                            )}
+                          />
+                        </Button>
                         <Button
                           size="icon-sm"
                           variant="ghost"
@@ -1196,6 +1243,12 @@ function captchaLabel(type: CaptchaConfig["type"]) {
     yescaptcha: "YesCaptcha",
   };
   return map[type] ?? type;
+}
+
+function formatCaptchaBalance(item: CaptchaConfig) {
+  if (item.last_balance == null) return "—";
+  if (item.balance_unit === "points") return `${decimal(item.last_balance, 0)} 点`;
+  return money(item.last_balance, { precise: true });
 }
 
 function notifyIcon(type: NotificationChannelType) {

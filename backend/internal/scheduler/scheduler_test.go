@@ -61,6 +61,8 @@ func TestRunRetentionDeletesAnnouncements(t *testing.T) {
 		rates,
 		notifies,
 		announcements,
+		nil,
+		nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 	)
 

@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   Bell,
   Clock3,
+  RefreshCw,
   KeyRound,
   Pencil,
   Plus,
@@ -35,7 +36,7 @@ import {
 } from "@/lib/queries"
 import { apiFetch } from "@/lib/api"
 import { useTriggerRefresh } from "@/lib/refresh-context"
-import { channelTypeLabel, dateTime, relativeTime } from "@/lib/format"
+import { channelTypeLabel, dateTime, decimal, money, relativeTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { CaptchaFormDialog } from "@/components/monitor/captcha-form-dialog"
 import { NotificationFormDialog } from "@/components/monitor/notification-form-dialog"
@@ -494,6 +495,21 @@ export function CaptchaStatus() {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState<number | null>(null)
 
+  async function handleRefreshBalance(c: CaptchaConfig) {
+    setBusy(c.id)
+    try {
+      await apiFetch(`/captcha-configs/${c.id}/refresh-balance`, { method: "POST" })
+      toast.success(`已更新 ${c.name} 剩余额度`)
+      refresh()
+    } catch (e) {
+      const err = e as Error
+      toast.error(err.message || "更新失败")
+      refresh()
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function handleDelete(c: CaptchaConfig) {
     const ok = await confirm({
       title: `删除打码配置 ${c.name}？`,
@@ -552,6 +568,21 @@ export function CaptchaStatus() {
                   <span className="shrink-0 text-xs text-muted-foreground">
                     {captchaTypeLabel[p.type] ?? p.type}
                   </span>
+                  <span className="shrink-0 text-xs font-medium text-foreground">
+                    {formatCaptchaBalance(p)}
+                  </span>
+                  <span
+                    className={cn(
+                      "truncate text-xs",
+                      p.balance_error ? "text-destructive" : "text-muted-foreground",
+                    )}
+                  >
+                    {p.balance_error
+                      ? p.balance_error
+                      : p.balance_at
+                        ? `更新于 ${relativeTime(p.balance_at)}`
+                        : "未更新"}
+                  </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   <span
@@ -562,6 +593,15 @@ export function CaptchaStatus() {
                   >
                     {p.enabled ? "已启用" : "已禁用"}
                   </span>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="h-7 w-7"
+                    disabled={busy === p.id}
+                    onClick={() => handleRefreshBalance(p)}
+                  >
+                    <RefreshCw className={cn("size-3.5", busy === p.id ? "animate-spin" : "")} />
+                  </Button>
                   <Button
                     size="icon"
                     variant="ghost"
@@ -601,6 +641,12 @@ export function CaptchaStatus() {
       {confirmDialog}
     </Card>
   )
+}
+
+function formatCaptchaBalance(c: CaptchaConfig) {
+  if (c.last_balance == null) return "余额 —"
+  if (c.balance_unit === "points") return `${decimal(c.last_balance, 0)} 点`
+  return money(c.last_balance, { precise: true })
 }
 
 const notifyTypeIcon: Partial<Record<NotificationChannelType, LucideIcon>> = {

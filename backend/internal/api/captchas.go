@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/worryzyy/upstream-hub/internal/captcha"
 	"github.com/worryzyy/upstream-hub/internal/storage"
 )
 
@@ -19,6 +20,7 @@ func registerCaptchas(g *gin.RouterGroup, d *Deps) {
 	})
 	gp.POST("", func(c *gin.Context) { createCaptcha(c, d) })
 	gp.PUT("/:id", func(c *gin.Context) { updateCaptcha(c, d) })
+	gp.POST("/:id/refresh-balance", func(c *gin.Context) { refreshCaptchaBalance(c, d) })
 	gp.DELETE("/:id", func(c *gin.Context) {
 		id, err := uintParam(c, "id")
 		if err != nil {
@@ -66,6 +68,25 @@ func createCaptcha(c *gin.Context, d *Deps) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": cfg})
+}
+
+func refreshCaptchaBalance(c *gin.Context, d *Deps) {
+	id, err := uintParam(c, "id")
+	if err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	cfg, err := d.Captchas.FindByID(id)
+	if err != nil {
+		fail(c, http.StatusNotFound, err)
+		return
+	}
+	updated, err := captcha.RefreshBalance(c.Request.Context(), d.Captchas, d.Cipher, cfg)
+	if err != nil {
+		fail(c, http.StatusBadGateway, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": updated})
 }
 
 func updateCaptcha(c *gin.Context, d *Deps) {
