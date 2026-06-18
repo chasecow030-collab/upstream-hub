@@ -218,7 +218,7 @@ IMAGE_TAG=latest
 生产环境建议锁定具体版本，例如：
 
 ```env
-IMAGE_TAG=v0.1.0
+IMAGE_TAG=v0.2.0
 ```
 
 ## MySQL 部署
