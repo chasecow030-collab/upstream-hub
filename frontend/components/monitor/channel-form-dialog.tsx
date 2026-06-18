@@ -72,7 +72,7 @@ interface FormState {
 function initialState(c?: Channel | null): FormState {
   return {
     name: c?.name ?? "",
-    type: c?.type ?? "newapi",
+    type: c?.type ?? "sub2api",
     site_url: c?.site_url ?? "",
     username: c?.username ?? "",
     password: "",
@@ -258,8 +258,8 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="newapi">NewAPI</SelectItem>
                 <SelectItem value="sub2api">Sub2API</SelectItem>
+                <SelectItem value="newapi">NewAPI</SelectItem>
               </SelectContent>
             </Select>
             {isEdit ? (

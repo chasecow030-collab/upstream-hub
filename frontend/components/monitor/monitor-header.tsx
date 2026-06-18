@@ -11,7 +11,7 @@ import {
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/lib/auth-context"
 import { useTriggerRefresh } from "@/lib/refresh-context"
-import { useChannels } from "@/lib/queries"
+import { useAppVersion, useChannels } from "@/lib/queries"
 import { relativeTime } from "@/lib/format"
 
 export function MonitorHeader() {
@@ -20,10 +20,18 @@ export function MonitorHeader() {
   const { username, authDisabled, logout } = useAuth()
   const refresh = useTriggerRefresh()
   const channels = useChannels()
+  const appVersion = useAppVersion()
   const [mounted, setMounted] = useState(false)
   const [syncing, setSyncing] = useState(false)
 
+  const appTitle = appVersion.data?.title?.trim() || "Upstream-hub"
+  const version = appVersion.data?.version?.trim()
+
   useEffect(() => setMounted(true), [])
+
+  useEffect(() => {
+    document.title = appTitle
+  }, [appTitle])
 
   /**
    * 找出所有渠道中最近一次采集时间——这是"上次采集"展示的依据，
@@ -58,7 +66,12 @@ export function MonitorHeader() {
           <div className="flex size-8 items-center justify-center rounded-lg bg-foreground text-background">
             <Activity className="size-4" strokeWidth={2.5} />
           </div>
-          <h1 className="truncate text-base font-semibold tracking-tight text-foreground">Upstream-hub</h1>
+          <div className="min-w-0">
+            <h1 className="truncate text-base font-semibold tracking-tight text-foreground">{appTitle}</h1>
+            {version ? (
+              <p className="truncate text-[11px] leading-3 text-muted-foreground">{version}</p>
+            ) : null}
+          </div>
         </div>
 
         {/* right: actions */}
@@ -80,7 +93,6 @@ export function MonitorHeader() {
                   aria-label="刷新视图"
                 >
                   <RefreshCw className={cn("size-3.5", syncing && "animate-spin")} />
-                  {"刷新视图"}
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom" className="max-w-xs text-xs">
@@ -93,6 +105,9 @@ export function MonitorHeader() {
           </div>
 
           {/* mobile-only refresh (no tooltip / no timestamp to save space) */}
+
+          <Tooltip delayDuration={200}>
+            <TooltipTrigger asChild>
           <Button
             variant="outline"
             size="sm"
@@ -102,8 +117,12 @@ export function MonitorHeader() {
             aria-label="刷新视图"
           >
             <RefreshCw className={cn("size-3.5", syncing && "animate-spin")} />
-            {"刷新"}
           </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-xs">
+              {"刷新视图"}
+            </TooltipContent>
+          </Tooltip>
 
           <Tooltip delayDuration={200}>
             <TooltipTrigger asChild>
@@ -150,7 +169,7 @@ export function MonitorHeader() {
                 aria-label="GitHub 仓库"
               >
                 <a
-                  href="https://github.com/worryzyy/upstream-hub"
+                  href="https://github.com/bejix/upstream-hub"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -159,7 +178,7 @@ export function MonitorHeader() {
               </Button>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="text-xs">
-              {"GitHub · worryzyy/upstream-hub"}
+              {"GitHub · bejix/upstream-hub"}
             </TooltipContent>
           </Tooltip>
 

@@ -62,6 +62,7 @@ func (d *Dispatcher) UpdatePolicy(policy Policy) {
 // Send 把消息发送到一个具体的渠道（用于"测试发送"按钮）。
 // 不走 Policy 过滤 / 不走重试——测试场景要求快速反馈，失败立刻显示出来。
 func (d *Dispatcher) Send(ctx context.Context, ch *storage.NotificationChannel, msg Message) error {
+	msg = d.withNotificationPrefix(msg)
 	cfgJSON, err := d.cipher.Decrypt(ch.ConfigCipher)
 	if err != nil {
 		return fmt.Errorf("decrypt config: %w", err)
@@ -97,6 +98,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, msg Message) error {
 //
 // 关键：合并消息只包含订阅匹配的子集，避免"全合并后 ModelName=” 被 groups 模式订阅过滤掉"的边界。
 func (d *Dispatcher) DispatchRateBatch(ctx context.Context, channel *storage.Channel, changes []RateChange) error {
+	return d.DispatchRateEventBatch(ctx, channel, storage.EventRateChanged, changes)
+}
+
+func (d *Dispatcher) DispatchRateEventBatch(ctx context.Context, channel *storage.Channel, event storage.NotificationEvent, changes []RateChange) error {
 	if channel == nil || len(changes) == 0 {
 		return nil
 	}
@@ -104,7 +109,7 @@ func (d *Dispatcher) DispatchRateBatch(ctx context.Context, channel *storage.Cha
 
 	filtered := make([]RateChange, 0, len(changes))
 	for _, c := range changes {
-		if c.ChangePctAbove(policy.MinChangePct) {
+		if event != storage.EventRateChanged || c.ChangePctAbove(policy.MinChangePct) {
 			filtered = append(filtered, c)
 		}
 	}
@@ -126,20 +131,20 @@ func (d *Dispatcher) DispatchRateBatch(ctx context.Context, channel *storage.Cha
 		subs, _ := ParseSubscriptions(nch.Subscriptions)
 
 		// 切出该通知渠道关心的 changes 子集。
-		matching := subsetForSubscriptions(channel.ID, filtered, subs)
+		matching := subsetForSubscriptions(channel.ID, event, filtered, subs)
 		if len(matching) == 0 {
 			continue
 		}
 
 		if policy.BatchRateChanges {
-			merged := BuildBatchMessage(channel, matching)
+			merged := BuildRateBatchMessage(channel, event, matching)
 			if err := d.sendOne(ctx, &nch, merged); err != nil {
 				errs = append(errs, err)
 			}
 		} else {
 			// 用户显式关掉合并：仍按订阅切片，但逐条发。
 			for _, c := range matching {
-				single := BuildBatchMessage(channel, []RateChange{c})
+				single := BuildRateBatchMessage(channel, event, []RateChange{c})
 				if err := d.sendOne(ctx, &nch, single); err != nil {
 					errs = append(errs, err)
 				}
@@ -151,14 +156,14 @@ func (d *Dispatcher) DispatchRateBatch(ctx context.Context, channel *storage.Cha
 
 // subsetForSubscriptions 把 changes 过滤成"匹配 subs 订阅规则"的子集。
 // subs 为空（订阅一切）→ 返回全部。
-func subsetForSubscriptions(upstreamID uint, changes []RateChange, subs []Subscription) []RateChange {
+func subsetForSubscriptions(upstreamID uint, event storage.NotificationEvent, changes []RateChange, subs []Subscription) []RateChange {
 	if len(subs) == 0 {
 		return changes
 	}
 	out := make([]RateChange, 0, len(changes))
 	for _, c := range changes {
 		stub := Message{
-			Event:     storage.EventRateChanged,
+			Event:     event,
 			ChannelID: upstreamID,
 			ModelName: c.GroupName,
 		}
@@ -237,6 +242,7 @@ func (d *Dispatcher) fanout(ctx context.Context, msg Message, extraFilter func(*
 
 // sendOne 给单个通知渠道发送一条消息，包含"解密配置 → 构造 Notifier → 重试发送 → 写日志"。
 func (d *Dispatcher) sendOne(ctx context.Context, ch *storage.NotificationChannel, msg Message) error {
+	msg = d.withNotificationPrefix(msg)
 	cfgJSON, err := d.cipher.Decrypt(ch.ConfigCipher)
 	if err != nil {
 		d.logResult(ch.ID, msg, err)
@@ -253,6 +259,15 @@ func (d *Dispatcher) sendOne(ctx context.Context, ch *storage.NotificationChanne
 		return fmt.Errorf("send via %s: %w", ch.Name, sendErr)
 	}
 	return nil
+}
+
+func (d *Dispatcher) withNotificationPrefix(msg Message) Message {
+	prefix := d.Policy().NotificationPrefix
+	if prefix == "" || msg.Subject == "" {
+		return msg
+	}
+	msg.Subject = prefix + msg.Subject
+	return msg
 }
 
 // sendWithRetry 指数退避重试发送。

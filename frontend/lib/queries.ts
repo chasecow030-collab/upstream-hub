@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import { apiFetch } from "@/lib/api"
 import { useRefreshTick } from "@/lib/refresh-context"
 import type {
+  AppVersion,
   BalanceTrendPoint,
   CaptchaConfig,
   Channel,
@@ -126,6 +127,10 @@ function useApi<T>(path: string | null): QueryState<T> {
 
 export function useDashboardSummary() {
   return useApi<DashboardSummary>("/dashboard/summary")
+}
+
+export function useAppVersion() {
+  return useApi<AppVersion>("/version")
 }
 
 export function useBalanceTrend(days = 7) {

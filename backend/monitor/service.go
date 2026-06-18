@@ -145,7 +145,7 @@ func (s *Service) RefreshBalance(ctx context.Context, c *storage.Channel) error 
 		_ = s.dispatcher.Dispatch(ctx, notify.Message{
 			Event:     storage.EventBalanceLow,
 			ChannelID: c.ID,
-			Subject:   fmt.Sprintf("[AI 聚合监控] %s 余额低于阈值", c.Name),
+			Subject:   fmt.Sprintf("%s 余额低于阈值", c.Name),
 			Body:      body,
 		})
 	}
@@ -179,8 +179,20 @@ func (s *Service) RefreshRates(ctx context.Context, c *storage.Channel) error {
 	}
 
 	now := time.Now()
+	existing, err := s.rates.ListByChannel(c.ID)
+	if err != nil {
+		return err
+	}
+	isFirstSync := len(existing) == 0
+	existingByName := make(map[string]storage.RateSnapshot, len(existing))
+	for _, snapshot := range existing {
+		existingByName[snapshot.ModelName] = snapshot
+	}
+	seen := make(map[string]struct{}, len(results))
 	changes := make([]notify.RateChange, 0, len(results))
+	added := make([]notify.RateChange, 0)
 	for _, r := range results {
+		seen[r.ModelName] = struct{}{}
 		prev, err := s.rates.Upsert(&storage.RateSnapshot{
 			ChannelID:       c.ID,
 			ModelName:       r.ModelName,
@@ -194,6 +206,14 @@ func (s *Service) RefreshRates(ctx context.Context, c *storage.Channel) error {
 			continue
 		}
 		if prev == nil {
+			if !isFirstSync {
+				added = append(added, notify.RateChange{
+					GroupName: r.ModelName,
+					NewRatio:  r.Ratio,
+					NewComp:   r.CompletionRatio,
+					ChangedAt: now,
+				})
+			}
 			continue
 		}
 		if prev.Ratio == r.Ratio && prev.CompletionRatio == r.CompletionRatio {
@@ -219,9 +239,31 @@ func (s *Service) RefreshRates(ctx context.Context, c *storage.Channel) error {
 			ChangedAt: now,
 		})
 	}
+	removed := make([]notify.RateChange, 0)
+	for _, snapshot := range existingByName {
+		if _, ok := seen[snapshot.ModelName]; ok {
+			continue
+		}
+		if err := s.rates.DeleteSnapshot(c.ID, snapshot.ModelName); err != nil {
+			s.log.Warn("rate delete failed", "channel", c.Name, "model", snapshot.ModelName, "err", err)
+			continue
+		}
+		removed = append(removed, notify.RateChange{
+			GroupName: snapshot.ModelName,
+			OldRatio:  snapshot.Ratio,
+			OldComp:   snapshot.CompletionRatio,
+			ChangedAt: now,
+		})
+	}
 	// 一次扫描的所有变化打包推送：去抖策略（合并 / 涨跌幅过滤）由 Dispatcher.Policy 决定。
 	if len(changes) > 0 {
 		_ = s.dispatcher.DispatchRateBatch(ctx, c, changes)
+	}
+	if len(added) > 0 {
+		_ = s.dispatcher.DispatchRateEventBatch(ctx, c, storage.EventRateAdded, added)
+	}
+	if len(removed) > 0 {
+		_ = s.dispatcher.DispatchRateEventBatch(ctx, c, storage.EventRateRemoved, removed)
 	}
 	if err := s.syncAnnouncements(ctx, c, resolved, conn, session); err != nil {
 		s.log.Warn("sync announcements failed", "channel", c.Name, "err", err)
@@ -284,7 +326,7 @@ func (s *Service) dispatchSubscriptionWindowAlert(ctx context.Context, c *storag
 	_ = s.dispatcher.Dispatch(ctx, notify.Message{
 		Event:     event,
 		ChannelID: c.ID,
-		Subject:   fmt.Sprintf("[AI 聚合监控] %s 订阅%s剩余额度不足", c.Name, label),
+		Subject:   fmt.Sprintf("%s 订阅%s剩余额度不足", c.Name, label),
 		Body:      body,
 	})
 }
@@ -313,7 +355,7 @@ func (s *Service) dispatchSubscriptionExpiryAlert(ctx context.Context, c *storag
 	_ = s.dispatcher.Dispatch(ctx, notify.Message{
 		Event:     storage.EventSubscriptionExpiring,
 		ChannelID: c.ID,
-		Subject:   fmt.Sprintf("[AI 聚合监控] %s 订阅即将到期", c.Name),
+		Subject:   fmt.Sprintf("%s 订阅即将到期", c.Name),
 		Body:      body,
 	})
 }
@@ -359,7 +401,7 @@ func (s *Service) notifyError(ctx context.Context, c *storage.Channel, event sto
 	_ = s.dispatcher.Dispatch(ctx, notify.Message{
 		Event:     event,
 		ChannelID: c.ID,
-		Subject:   fmt.Sprintf("[AI 聚合监控] %s %s", c.Name, subject),
+		Subject:   fmt.Sprintf("%s %s", c.Name, subject),
 		Body:      err.Error(),
 	})
 }
@@ -432,7 +474,7 @@ func announcementSubject(c *storage.Channel, a storage.UpstreamAnnouncement) str
 	if len([]rune(title)) > 40 {
 		title = string([]rune(title)[:40])
 	}
-	return fmt.Sprintf("[AI 聚合监控] %s 公告 · %s", c.Name, title)
+	return fmt.Sprintf("%s 公告 · %s", c.Name, title)
 }
 
 func announcementBody(c *storage.Channel, a storage.UpstreamAnnouncement) string {

@@ -10,7 +10,7 @@ import (
 // SubscriptionMode 订阅维度。
 //
 //   - all    订阅该上游的所有事件、所有分组倍率
-//   - groups 仅订阅该上游 + 指定分组（model_name）的倍率变化；
+//   - groups 仅订阅该上游 + 指定分组（model_name）的倍率相关事件；
 //     非 rate_changed 事件仍命中（按上游过滤生效，分组过滤仅对倍率事件起作用）
 type SubscriptionMode string
 
@@ -41,13 +41,13 @@ func ParseSubscriptions(raw string) ([]Subscription, error) {
 
 // Matches 判断这条订阅是否覆盖当前消息：
 //   - 上游 ID 必须一致
-//   - rate_changed + mode=groups 时，model_name 必须在 Groups 中
+//   - 倍率相关事件 + mode=groups 时，model_name 必须在 Groups 中
 //   - 其它情况只要上游匹配即放行
 func (s Subscription) Matches(msg Message) bool {
 	if msg.ChannelID == 0 || msg.ChannelID != s.ChannelID {
 		return false
 	}
-	if msg.Event != storage.EventRateChanged || s.Mode != SubscriptionModeGroups {
+	if !isRateEvent(msg.Event) || s.Mode != SubscriptionModeGroups {
 		return true
 	}
 	for _, g := range s.Groups {
@@ -56,6 +56,10 @@ func (s Subscription) Matches(msg Message) bool {
 		}
 	}
 	return false
+}
+
+func isRateEvent(event storage.NotificationEvent) bool {
+	return event == storage.EventRateChanged || event == storage.EventRateAdded || event == storage.EventRateRemoved
 }
 
 // AnyMatch 任意一条订阅命中即视为该通知渠道关心此消息。

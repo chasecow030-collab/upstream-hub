@@ -208,7 +208,29 @@ function maskKey(key: string) {
 }
 
 async function copyText(text: string, label = "已复制") {
-  await navigator.clipboard.writeText(text)
+  const writeClipboard = navigator.clipboard?.writeText?.bind(navigator.clipboard)
+  if (writeClipboard) {
+    try {
+      await writeClipboard(text)
+      toast.success(label)
+      return
+    } catch {
+      // 线上非安全上下文或权限受限时走下面的 textarea 兜底。
+    }
+  }
+
+  const textarea = document.createElement("textarea")
+  textarea.value = text
+  textarea.setAttribute("readonly", "")
+  textarea.style.position = "fixed"
+  textarea.style.left = "-9999px"
+  textarea.style.top = "0"
+  document.body.appendChild(textarea)
+  textarea.select()
+  textarea.setSelectionRange(0, text.length)
+  const copied = document.execCommand("copy")
+  document.body.removeChild(textarea)
+  if (!copied) throw new Error("复制失败")
   toast.success(label)
 }
 
@@ -232,6 +254,7 @@ export function ChannelAPIKeysDialog({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [revealingID, setRevealingID] = useState<number | null>(null)
+  const [revealedKeys, setRevealedKeys] = useState<Record<number, string>>({})
 
   const items = data?.items ?? []
   const totalPages = Math.max(1, data?.pages ?? 1)
@@ -248,6 +271,8 @@ export function ChannelAPIKeysDialog({
     setSearch("")
     setStatus("all")
     setError(null)
+    setRevealingID(null)
+    setRevealedKeys({})
   }, [open, channel?.id])
 
   useEffect(() => {
@@ -389,7 +414,12 @@ export function ChannelAPIKeysDialog({
           method: "POST",
           body: JSON.stringify(payload),
         })
-        if (created?.key) void copyText(created.key, "密钥已创建并复制")
+        if (created?.key) {
+          if (created.id) {
+            setRevealedKeys((prev) => ({ ...prev, [created.id]: created.key }))
+          }
+          void copyText(created.key, "密钥已创建并复制")
+        }
       } else if (editing) {
         await apiFetch<ChannelAPIKey>(`/channels/${channel.id}/api-keys/${editing.id}`, {
           method: "PUT",
@@ -410,24 +440,39 @@ export function ChannelAPIKeysDialog({
     }
   }
 
-  async function revealAndCopy(key: ChannelAPIKey) {
-    if (!channel) return
-    if (key.key && !key.key.includes("*")) {
-      await copyText(key.key)
-      return
-    }
+  async function revealKey(key: ChannelAPIKey) {
+    if (!channel) throw new Error("渠道不存在")
+    const cached = revealedKeys[key.id]
+    if (cached) return cached
     setRevealingID(key.id)
     try {
       const res = await apiFetch<ChannelAPIKeyReveal>(`/channels/${channel.id}/api-keys/${key.id}/reveal`, {
         method: "POST",
       })
       if (!res?.key) throw new Error("上游未返回完整密钥")
-      await copyText(res.key)
+      setRevealedKeys((prev) => ({ ...prev, [key.id]: res.key }))
+      return res.key
+    } finally {
+      setRevealingID((current) => (current === key.id ? null : current))
+    }
+  }
+
+  async function revealAndShow(key: ChannelAPIKey) {
+    try {
+      await revealKey(key)
     } catch (e) {
       const err = e as Error
       toast.error(err.message || "获取完整密钥失败")
-    } finally {
-      setRevealingID(null)
+    }
+  }
+
+  async function revealAndCopy(key: ChannelAPIKey) {
+    try {
+      const fullKey = await revealKey(key)
+      await copyText(fullKey)
+    } catch (e) {
+      const err = e as Error
+      toast.error(err.message || "获取完整密钥失败")
     }
   }
 
@@ -509,7 +554,7 @@ export function ChannelAPIKeysDialog({
                   <TableHeader>
                     <TableRow>
                       <TableHead className="min-w-28">名称</TableHead>
-                      <TableHead className="min-w-36">密钥</TableHead>
+                      <TableHead className="min-w-40">密钥</TableHead>
                       <TableHead>状态</TableHead>
                           <TableHead className="min-w-52">分组</TableHead>
                       <TableHead className="min-w-24">额度</TableHead>
@@ -532,10 +577,22 @@ export function ChannelAPIKeysDialog({
                         </TableCell>
                       </TableRow>
                     ) : (
-                      items.map((item) => (
+                      items.map((item) => {
+                        const displayKey = revealedKeys[item.id] || maskKey(item.key)
+                        const isRevealing = revealingID === item.id
+                        return (
                         <TableRow key={item.id}>
                           <TableCell className="font-medium">{item.name || "未命名"}</TableCell>
-                          <TableCell className="font-mono text-xs">{maskKey(item.key)}</TableCell>
+                          <TableCell className="min-w-40">
+                            <Input
+                              readOnly
+                              value={isRevealing ? "加载中…" : displayKey}
+                              className="h-8 w-40 cursor-pointer truncate font-mono text-xs sm:w-48"
+                              title="点击显示完整密钥"
+                              disabled={isRevealing}
+                              onClick={() => void revealAndShow(item)}
+                            />
+                          </TableCell>
                           <TableCell>
                             <Badge variant="outline" className={cn(statusClass(item.status))}>
                               {statusLabel(item.status)}
@@ -575,10 +632,10 @@ export function ChannelAPIKeysDialog({
                                 variant="ghost"
                                 size="icon-sm"
                                 title="复制完整密钥"
-                                disabled={revealingID === item.id}
+                                disabled={isRevealing}
                                 onClick={() => void revealAndCopy(item)}
                               >
-                                {revealingID === item.id ? (
+                                {isRevealing ? (
                                   <Loader2 className="size-4 animate-spin" />
                                 ) : (
                                   <Copy className="size-4" />
@@ -606,7 +663,8 @@ export function ChannelAPIKeysDialog({
                             </div>
                           </TableCell>
                         </TableRow>
-                      ))
+                        )
+                      })
                     )}
                   </TableBody>
                 </Table>

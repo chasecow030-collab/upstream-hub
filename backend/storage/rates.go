@@ -54,6 +54,10 @@ func (r *Rates) AppendChange(log *RateChangeLog) error {
 	return r.db.Create(log).Error
 }
 
+func (r *Rates) DeleteSnapshot(channelID uint, modelName string) error {
+	return r.db.Where("channel_id = ? AND model_name = ?", channelID, modelName).Delete(&RateSnapshot{}).Error
+}
+
 // ListChanges 倒序拉取倍率变化日志。channelID 为 0 表示不过滤。
 func (r *Rates) ListChanges(channelID uint, limit int) ([]RateChangeLog, error) {
 	if limit <= 0 {

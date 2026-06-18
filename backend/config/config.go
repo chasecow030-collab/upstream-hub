@@ -12,6 +12,7 @@ import (
 )
 
 type Config struct {
+	App           AppConfig           `mapstructure:"app" yaml:"app" json:"app"`
 	Server        ServerConfig        `mapstructure:"server" yaml:"server" json:"server"`
 	Database      DatabaseConfig      `mapstructure:"database" yaml:"database" json:"database"`
 	Security      SecurityConfig      `mapstructure:"security" yaml:"security" json:"security"`
@@ -19,6 +20,12 @@ type Config struct {
 	Scheduler     SchedulerConfig     `mapstructure:"scheduler" yaml:"scheduler" json:"scheduler"`
 	Notifications NotificationsConfig `mapstructure:"notifications" yaml:"notifications" json:"notifications"`
 	Log           LogConfig           `mapstructure:"log" yaml:"log" json:"log"`
+}
+
+type AppConfig struct {
+	Title              string `mapstructure:"title" yaml:"title" json:"title"`
+	Version            string `mapstructure:"version" yaml:"version" json:"version"`
+	NotificationPrefix string `mapstructure:"notificationPrefix" yaml:"notificationPrefix" json:"notificationPrefix"`
 }
 
 type ServerConfig struct {
@@ -242,6 +249,9 @@ func configSearchPaths() []string {
 }
 
 func setDefaults(v *viper.Viper) {
+	v.SetDefault("app.title", "Upstream-hub")
+	v.SetDefault("app.notificationPrefix", "[AI 聚合监控] ")
+
 	v.SetDefault("server.port", 8418)
 	v.SetDefault("server.mode", "debug")
 	v.SetDefault("server.baseURL", "http://localhost:8418")

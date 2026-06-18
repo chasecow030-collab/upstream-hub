@@ -580,7 +580,7 @@ export function ChannelCards() {
                           "inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-inset",
                           c.type === "newapi"
                             ? "bg-brand/10 text-brand ring-brand/20"
-                            : "bg-foreground/5 text-foreground ring-border",
+                            : "bg-sky-500/10 text-sky-700 ring-sky-500/25 dark:text-sky-300",
                         )}
                       >
                         {channelTypeLabel(c.type)}

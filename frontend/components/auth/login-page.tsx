@@ -1,19 +1,26 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/lib/auth-context"
+import { useAppVersion } from "@/lib/queries"
 import type { ApiError } from "@/lib/api"
 
 export function LoginPage() {
   const { login } = useAuth()
+  const appVersion = useAppVersion()
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const appTitle = appVersion.data?.title?.trim() || "Upstream-hub"
+
+  useEffect(() => {
+    document.title = appTitle
+  }, [appTitle])
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -37,7 +44,7 @@ export function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <Card className="w-full max-w-sm">
         <CardHeader className="space-y-1.5">
-          <CardTitle className="text-2xl">Upstream-hub</CardTitle>
+          <CardTitle className="text-2xl">{appTitle}</CardTitle>
           <CardDescription>登录后台，监控渠道余额和倍率。</CardDescription>
         </CardHeader>
         <CardContent>

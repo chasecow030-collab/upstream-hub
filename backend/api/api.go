@@ -11,8 +11,10 @@ import (
 	"strings"
 
 	"github.com/bejix/upstream-hub/backend/channel"
+	"github.com/bejix/upstream-hub/backend/config"
 	"github.com/bejix/upstream-hub/backend/connector"
 	"github.com/bejix/upstream-hub/backend/crypto"
+	"github.com/bejix/upstream-hub/backend/global"
 	"github.com/bejix/upstream-hub/backend/notify"
 	"github.com/bejix/upstream-hub/backend/runtimeconfig"
 	"github.com/bejix/upstream-hub/backend/storage"
@@ -86,7 +88,17 @@ func Register(r *gin.Engine, d *Deps) {
 	}
 	{
 		api.GET("/version", func(c *gin.Context) {
-			c.JSON(http.StatusOK, gin.H{"name": "upstream-hub", "version": "0.1.0-dev"})
+			app := config.AppConfig{Title: "Upstream-hub", Version: global.VERSION}
+			if d.Runtime != nil {
+				if cfg, err := config.LoadFile(d.Runtime.ConfigPath()); err == nil {
+					app = cfg.App
+				}
+			}
+			c.JSON(http.StatusOK, gin.H{
+				"name":    "upstream-hub",
+				"title":   app.Title,
+				"version": global.VERSION,
+			})
 		})
 
 		registerAuth(api, d)

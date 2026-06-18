@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import {
   Bell,
   Clock3,
+  MonitorCog,
   KeyRound,
   PencilLine,
   Plus,
@@ -185,6 +186,7 @@ export default function SettingsPage() {
       });
       toast.success("已写入配置文件");
       query.refetch();
+      refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "保存失败");
     } finally {
@@ -200,6 +202,7 @@ export default function SettingsPage() {
       });
       toast.success(result.message);
       query.refetch();
+      refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "应用失败");
     } finally {
@@ -243,7 +246,55 @@ export default function SettingsPage() {
         <TabsContent value="system">
           <Card className="overflow-hidden border-border shadow-none">
             <CardContent className="space-y-8 p-4 sm:p-6">
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.05fr_1fr]">
+              <SectionCard
+                icon={<MonitorCog className="size-4 text-violet-600" />}
+                title="应用信息"
+                description="控制页面标题和通知标题前缀。"
+              >
+                <div className="grid gap-4 md:grid-cols-2">
+                  <Field
+                    label="应用标题"
+                    description="用于顶部标题和浏览器标签标题。"
+                  >
+                    <Input
+                      value={form.app.title}
+                      onChange={(e) =>
+                        setForm((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                app: { ...prev.app, title: e.target.value },
+                              }
+                            : prev,
+                        )
+                      }
+                    />
+                  </Field>
+                  <Field
+                    label="通知前缀"
+                    description="为空时通知标题不添加前缀。"
+                  >
+                    <Input
+                      value={form.app.notificationPrefix}
+                      onChange={(e) =>
+                        setForm((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                app: {
+                                  ...prev.app,
+                                  notificationPrefix: e.target.value,
+                                },
+                              }
+                            : prev,
+                        )
+                      }
+                    />
+                  </Field>
+                </div>
+              </SectionCard>
+
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[1.05fr_1fr]">
             <SectionCard
               icon={<ShieldCheck className="size-4 text-emerald-600" />}
               title="登录鉴权"

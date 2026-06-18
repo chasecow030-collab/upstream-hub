@@ -17,7 +17,7 @@ import (
 //
 // ChannelID / ModelName 用于 Dispatcher 做订阅过滤：
 //   - ChannelID = 来源上游 ID，0 表示系统消息或测试发送，跳过订阅过滤
-//   - ModelName = 仅 rate_changed 事件填写当前分组名
+//   - ModelName = 倍率相关事件填写当前分组名
 type Message struct {
 	Event     storage.NotificationEvent
 	ChannelID uint

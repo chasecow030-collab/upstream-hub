@@ -27,6 +27,8 @@ export type MonitorJob = "login" | "balance" | "rates"
 export type NotificationEvent =
   | "balance_low"
   | "rate_changed"
+  | "rate_added"
+  | "rate_removed"
   | "announcement"
   | "login_failed"
   | "captcha_failed"
@@ -218,6 +220,12 @@ export interface SystemAuthConfig {
   sessionTTLHours: number
 }
 
+export interface AppConfig {
+  title: string
+  version: string
+  notificationPrefix: string
+}
+
 export interface SystemSchedulerRetentionConfig {
   cron: string
   monitorLogsDays: number
@@ -246,6 +254,7 @@ export interface SystemNotificationsConfig {
 }
 
 export interface SystemConfig {
+  app: AppConfig
   auth: SystemAuthConfig
   scheduler: SystemSchedulerConfig
   notifications: SystemNotificationsConfig
@@ -254,6 +263,12 @@ export interface SystemConfig {
 export interface SystemConfigResponse {
   config_path: string
   config: SystemConfig
+}
+
+export interface AppVersion {
+  name: string
+  title: string
+  version: string
 }
 
 export interface ApplyConfigResult {
