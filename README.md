@@ -185,12 +185,7 @@ ADMIN_USERNAME=admin
 ADMIN_PASSWORD=请替换为强密码
 ```
 
-Docker 默认把项目根目录映射到容器内 `/app`，读取 `/app/config.yaml`，数据写到 `/app/data`。如果 `config.yaml` 不存在，启动时会基于环境变量和默认值自动生成；如果旧文件还在 `backend/` 下，先移动到项目根目录：
-
-```bash
-mv backend/config.yaml config.yaml
-mv backend/data data
-```
+Docker 默认拉取 `ghcr.io/bejix/upstream-hub:${IMAGE_TAG:-latest}`，不会在本机编译镜像。配置和数据都会写入宿主机项目目录下的 `data/`。
 
 启动：
 
@@ -210,7 +205,7 @@ http://localhost:8080
 /app/data/upstream-hub.db
 ```
 
-宿主机对应文件是项目根目录下的 `data/upstream-hub.db`。
+宿主机对应文件是项目根目录下的 `data/upstream-hub.db`。系统设置配置文件会持久化到 `data/config.yaml`。
 
 ### 固定镜像版本
 

@@ -10,6 +10,9 @@
 /tmp/
 /upstream-hub
 /upstream-hub.exe
+/upstream-hub-*.tar
+/upstream-hub.deploy.env
+/docker-compose.deploy.yml
 
 # Test / coverage
 *.test

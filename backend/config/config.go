@@ -193,8 +193,14 @@ func load(path string, withEnv bool) (*Config, string, error) {
 	}
 
 	if err := v.ReadInConfig(); err != nil {
-		if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
-			return nil, "", fmt.Errorf("read config: %w", err)
+		if path != "" {
+			if !os.IsNotExist(err) {
+				return nil, "", fmt.Errorf("read config: %w", err)
+			}
+		} else {
+			if _, ok := err.(viper.ConfigFileNotFoundError); !ok {
+				return nil, "", fmt.Errorf("read config: %w", err)
+			}
 		}
 	}
 

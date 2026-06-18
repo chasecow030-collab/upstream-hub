@@ -51,11 +51,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 # ---------- Stage 3: 运行时 ----------
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata wget && \
-    adduser -D -u 10001 upstream && \
-    mkdir -p /app/data && \
-    chown -R upstream:upstream /app
+    mkdir -p /app/data
 WORKDIR /app
 COPY --from=go-builder /out/upstream-hub /usr/local/bin/upstream-hub
-USER upstream
 EXPOSE 8418
 ENTRYPOINT ["upstream-hub"]
