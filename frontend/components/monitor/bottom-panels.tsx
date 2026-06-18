@@ -56,6 +56,7 @@ const eventMeta: Record<NotificationEvent, { icon: LucideIcon; cls: string }> = 
   login_failed: { icon: ShieldX, cls: "text-danger" },
   captcha_failed: { icon: KeyRound, cls: "text-danger" },
   rate_changed: { icon: ArrowUpRight, cls: "text-brand" },
+  rate_structure_changed: { icon: ArrowUpRight, cls: "text-brand" },
   rate_added: { icon: Plus, cls: "text-brand" },
   rate_removed: { icon: Trash2, cls: "text-warning" },
   announcement: { icon: Bell, cls: "text-brand" },

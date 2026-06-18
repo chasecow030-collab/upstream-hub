@@ -59,7 +59,10 @@ func (s Subscription) Matches(msg Message) bool {
 }
 
 func isRateEvent(event storage.NotificationEvent) bool {
-	return event == storage.EventRateChanged || event == storage.EventRateAdded || event == storage.EventRateRemoved
+	return event == storage.EventRateChanged ||
+		event == storage.EventRateStructureChanged ||
+		event == storage.EventRateAdded ||
+		event == storage.EventRateRemoved
 }
 
 // AnyMatch 任意一条订阅命中即视为该通知渠道关心此消息。

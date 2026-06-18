@@ -46,6 +46,11 @@ type RateChange struct {
 	ChangedAt time.Time
 }
 
+type RateStructureChange struct {
+	Added   []RateChange
+	Removed []RateChange
+}
+
 // ChangePctAbove 涨跌幅是否达到阈值。
 // minPct = 0 表示不过滤。OldRatio = 0 时按"新出现的分组"处理，永远算"达到阈值"。
 func (rc RateChange) ChangePctAbove(minPct float64) bool {
@@ -153,6 +158,37 @@ func BuildRateBatchMessage(channel *storage.Channel, event storage.NotificationE
 		ChannelID: channel.ID,
 		ModelName: "",
 		Subject:   fmt.Sprintf("【倍率变化提醒】%s · %d 个分组变动", channel.Name, len(changes)),
+		Body:      b.String(),
+	}
+}
+
+func BuildRateStructureMessage(channel *storage.Channel, change RateStructureChange) Message {
+	total := len(change.Added) + len(change.Removed)
+	if channel == nil || total == 0 {
+		return Message{}
+	}
+	now := time.Now()
+	var b strings.Builder
+	fmt.Fprintf(&b, "渠道：%s\n共 %d 个分组变动", channel.Name, total)
+	if len(change.Added) > 0 {
+		fmt.Fprintf(&b, "\n\n新增 %d 个分组：\n", len(change.Added))
+		for _, c := range change.Added {
+			fmt.Fprintf(&b, "  · %s：倍率 %g\n", c.GroupName, c.NewRatio)
+		}
+	}
+	if len(change.Removed) > 0 {
+		fmt.Fprintf(&b, "\n删除 %d 个分组：\n", len(change.Removed))
+		for _, c := range change.Removed {
+			fmt.Fprintf(&b, "  · %s：原倍率 %g\n", c.GroupName, c.OldRatio)
+		}
+	}
+	fmt.Fprintf(&b, "\n时间：%s", now.Format("2006-01-02 15:04"))
+
+	return Message{
+		Event:     storage.EventRateStructureChanged,
+		ChannelID: channel.ID,
+		ModelName: "",
+		Subject:   fmt.Sprintf("[分组变动通知] %s · 新增 %d / 删除 %d", channel.Name, len(change.Added), len(change.Removed)),
 		Body:      b.String(),
 	}
 }

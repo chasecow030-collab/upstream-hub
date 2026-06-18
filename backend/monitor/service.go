@@ -259,11 +259,11 @@ func (s *Service) RefreshRates(ctx context.Context, c *storage.Channel) error {
 	if len(changes) > 0 {
 		_ = s.dispatcher.DispatchRateBatch(ctx, c, changes)
 	}
-	if len(added) > 0 {
-		_ = s.dispatcher.DispatchRateEventBatch(ctx, c, storage.EventRateAdded, added)
-	}
-	if len(removed) > 0 {
-		_ = s.dispatcher.DispatchRateEventBatch(ctx, c, storage.EventRateRemoved, removed)
+	if len(added)+len(removed) > 0 {
+		_ = s.dispatcher.DispatchRateStructureBatch(ctx, c, notify.RateStructureChange{
+			Added:   added,
+			Removed: removed,
+		})
 	}
 	if err := s.syncAnnouncements(ctx, c, resolved, conn, session); err != nil {
 		s.log.Warn("sync announcements failed", "channel", c.Name, "err", err)

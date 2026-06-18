@@ -154,6 +154,37 @@ func (d *Dispatcher) DispatchRateEventBatch(ctx context.Context, channel *storag
 	return errors.Join(errs...)
 }
 
+func (d *Dispatcher) DispatchRateStructureBatch(ctx context.Context, channel *storage.Channel, change RateStructureChange) error {
+	if channel == nil || len(change.Added)+len(change.Removed) == 0 {
+		return nil
+	}
+	notifyChannels, err := d.repo.ListEnabledChannels()
+	if err != nil {
+		return err
+	}
+	if len(notifyChannels) == 0 {
+		return nil
+	}
+
+	var errs []error
+	for i := range notifyChannels {
+		nch := notifyChannels[i]
+		subs, _ := ParseSubscriptions(nch.Subscriptions)
+		matching := RateStructureChange{
+			Added:   subsetForSubscriptions(channel.ID, storage.EventRateStructureChanged, change.Added, subs),
+			Removed: subsetForSubscriptions(channel.ID, storage.EventRateStructureChanged, change.Removed, subs),
+		}
+		if len(matching.Added)+len(matching.Removed) == 0 {
+			continue
+		}
+		msg := BuildRateStructureMessage(channel, matching)
+		if err := d.sendOne(ctx, &nch, msg); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // subsetForSubscriptions 把 changes 过滤成"匹配 subs 订阅规则"的子集。
 // subs 为空（订阅一切）→ 返回全部。
 func subsetForSubscriptions(upstreamID uint, event storage.NotificationEvent, changes []RateChange, subs []Subscription) []RateChange {

@@ -27,6 +27,7 @@ export type MonitorJob = "login" | "balance" | "rates"
 export type NotificationEvent =
   | "balance_low"
   | "rate_changed"
+  | "rate_structure_changed"
   | "rate_added"
   | "rate_removed"
   | "announcement"

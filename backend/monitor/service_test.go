@@ -340,20 +340,23 @@ func TestRefreshRatesEmitsRateAddedAndRemoved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list logs: %v", err)
 	}
-	var added, removed int
+	var structureChanged int
 	for _, log := range logs {
-		switch log.Event {
-		case storage.EventRateAdded:
-			added++
-		case storage.EventRateRemoved:
-			removed++
+		if log.Event == storage.EventRateStructureChanged {
+			structureChanged++
+			if !strings.Contains(log.Subject, "[分组变动通知]") ||
+				!strings.Contains(log.Subject, "新增 1 / 删除 1") ||
+				!strings.Contains(log.Body, "gamma") ||
+				!strings.Contains(log.Body, "alpha") {
+				t.Fatalf("unexpected structure change log = %#v", log)
+			}
 		}
 	}
-	if added != 1 || removed != 1 {
-		t.Fatalf("added=%d removed=%d logs=%#v", added, removed, logs)
+	if structureChanged != 1 {
+		t.Fatalf("structureChanged=%d logs=%#v", structureChanged, logs)
 	}
-	if got := webhookHits.Load(); got != 2 {
-		t.Fatalf("webhook hits = %d, want 2", got)
+	if got := webhookHits.Load(); got != 1 {
+		t.Fatalf("webhook hits = %d, want 1", got)
 	}
 
 	list, err := rates.ListByChannel(ch.ID)
@@ -475,15 +478,16 @@ func TestRateEventSubscriptionFiltersGroups(t *testing.T) {
 	}
 	var foundAddedBeta, foundRemovedBeta bool
 	for _, log := range logs {
-		switch log.Event {
-		case storage.EventRateAdded:
-			if strings.Contains(log.Subject, "beta") {
-				foundAddedBeta = true
-			}
-		case storage.EventRateRemoved:
-			if strings.Contains(log.Subject, "beta") {
-				foundRemovedBeta = true
-			}
+		if log.Event != storage.EventRateStructureChanged {
+			continue
+		}
+		if strings.Contains(log.Subject, "新增 1 / 删除 0") &&
+			strings.Contains(log.Body, "beta") {
+			foundAddedBeta = true
+		}
+		if strings.Contains(log.Subject, "新增 0 / 删除 1") &&
+			strings.Contains(log.Body, "beta") {
+			foundRemovedBeta = true
 		}
 	}
 	if !foundAddedBeta || !foundRemovedBeta {

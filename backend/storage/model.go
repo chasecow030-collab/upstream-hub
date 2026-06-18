@@ -216,6 +216,7 @@ type NotificationEvent string
 const (
 	EventBalanceLow             NotificationEvent = "balance_low"
 	EventRateChanged            NotificationEvent = "rate_changed"
+	EventRateStructureChanged   NotificationEvent = "rate_structure_changed"
 	EventRateAdded              NotificationEvent = "rate_added"
 	EventRateRemoved            NotificationEvent = "rate_removed"
 	EventAnnouncement           NotificationEvent = "announcement"
