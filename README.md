@@ -22,7 +22,20 @@
 
 </details>
 
+## 为什么使用？
 
+当你同时维护多个 NewAPI / Sub2API 上游时，余额、消费、倍率、公告、API Key、订阅和充值入口通常分散在不同后台。人工逐个登录检查不仅重复，而且很容易漏掉余额不足、倍率调整、登录失效、订阅即将到期或上游公告。
+
+Upstream Hub 主要解决这些痛点：
+
+- 集中看状态：把多个上游的余额、消费、倍率、公告、订阅和异常状态放到一个面板里。
+- 减少人工巡检：定时同步余额、消费、倍率和订阅用量，不需要反复打开不同后台。
+- 及时发现风险：余额低、倍率变化、登录失败、监控失败、订阅余量不足和订阅到期都可以推送通知。
+- 保留变化记录：倍率变化、余额快照、通知日志和上游公告都会落库，方便回看问题发生时间。
+- 简化日常运维：常用的 API Key 管理、充值、兑换、订阅购买和续订可以在同一个入口处理。
+- 适配复杂网络环境：支持全局代理，并可按上游渠道、通知渠道、验证码服务分别决定是否走代理。
+
+它适合需要长期维护多个上游账号、关注余额和倍率变化、希望把上游运维从“人工看后台”变成“集中监控和主动告警”的场景。
 
 ## 预览
 
@@ -88,6 +101,15 @@
 - 支持批量刷新全部打码平台的余额。
 - 余额信息包括余额数值、余额单位和最后刷新时间，异常时会显示错误信息。
 - 验证码配置列表展示各平台余额状态，方便运维人员及时充值。
+
+### 全局代理与上游 HTTP 配置
+
+- 支持 HTTP / HTTPS / SOCKS5 全局代理。
+- 支持代理用户名和密码。
+- 支持为上游渠道、通知渠道、验证码服务分别开启代理。
+- 支持版本检查单独启用代理。
+- 支持配置上游请求超时时间和 `User-Agent`。
+- 系统设置页支持代理连通性测试。
 
 ### 上游公告同步
 
@@ -172,10 +194,13 @@
 - 订阅到期告警时长阈值。
 - 订阅告警冷却时间。
 - 通知最大重试次数。
+- 全局代理配置。
+- 代理连通性测试。
+- 上游请求超时时间和 `User-Agent`。
 - 通知渠道。
 - 验证码服务。
 
-保存配置会写入配置文件；应用配置后，鉴权、调度和通知策略会立即生效。通知渠道和验证码服务本身是实时写库生效。
+保存配置会写入配置文件；应用配置后，鉴权、调度、通知策略、代理和上游 HTTP 配置会立即生效。通知渠道和验证码服务本身是实时写库生效。
 
 ## 快速启动
 
@@ -236,7 +261,7 @@ IMAGE_TAG=latest
 生产环境建议锁定具体版本，例如：
 
 ```env
-IMAGE_TAG=v0.2.1
+IMAGE_TAG=v0.2.2
 ```
 
 ## MySQL 部署
@@ -349,7 +374,47 @@ cd frontend
 pnpm build
 ```
 
+## 代理与上游 HTTP 配置
+
+系统设置页可以配置全局代理和上游请求参数。代理默认关闭，协议默认 `http`；上游请求超时默认 `30` 秒，`User-Agent` 默认 `upstream-hub/0.1`。
+
+配置文件字段：
+
+```yaml
+proxy:
+  enabled: false
+  versionCheckEnabled: false
+  protocol: http
+  host: 127.0.0.1
+  port: 7890
+  username: ""
+  password: ""
+
+upstream:
+  timeoutSeconds: 30
+  userAgent: upstream-hub/0.1
+```
+
+- `proxy.enabled`：是否启用全局代理。
+- `proxy.versionCheckEnabled`：版本检查是否走代理。
+- `proxy.protocol`：代理协议，支持 `http`、`https`、`socks5`。
+- `proxy.host` / `proxy.port`：代理地址和端口。
+- `proxy.username` / `proxy.password`：代理认证信息，可留空。
+- `upstream.timeoutSeconds`：访问上游站点的请求超时时间。
+- `upstream.userAgent`：访问上游站点时使用的 `User-Agent`。
+- `proxy.enabled=false` 时，即使上游渠道、通知渠道或验证码服务开启 `proxy_enabled`，也不会走代理。
+
+代理测试接口：
+
+```text
+POST /api/settings/proxy/test
+```
+
+请求体使用同一份 `proxy` 配置结构。成功时返回 `ok`、`latency_ms`、`ip`、`provider`；失败时返回 `ok=false` 和 `error`。
+
 ## 上游渠道配置
+
+上游渠道支持单独开启 `proxy_enabled`。只有全局 `proxy.enabled=true` 且该渠道开启 `proxy_enabled` 时，上游登录、余额同步、倍率同步、公告同步、API Key 管理、充值兑换和订阅接口才会走代理。
 
 ### NewAPI
 
@@ -390,6 +455,8 @@ Token 模式不会自动续期。Token 失效时，渠道会显示登录或鉴�
 ## 通知渠道配置
 
 通知渠道的密钥、Webhook、SMTP 密码等敏感配置会加密保存。新增或编辑通知渠道时，按渠道类型填写对应 JSON。
+
+通知渠道支持单独开启 `proxy_enabled`。只有全局 `proxy.enabled=true` 且该通知渠道开启 `proxy_enabled` 时，Telegram、Webhook、企业微信、钉钉、飞书、ServerChan3 等外部推送请求才会走代理。
 
 ### Telegram
 
@@ -785,6 +852,8 @@ GET /api/channels/:id/subscription-usage
 
 验证码服务用于上游登录时自动求解 Cloudflare Turnstile。
 
+验证码服务支持单独开启 `proxy_enabled`。只有全局 `proxy.enabled=true` 且该验证码服务开启 `proxy_enabled` 时，余额查询和打码平台请求才会走代理。
+
 支持 provider：
 
 - CapSolver
@@ -840,7 +909,7 @@ data: {“event”:”progress”,”message”:”...”,”step”:1,”total�
 
 系统设置页支持运行时热重载，无需重启服务即可使配置生效：
 
-- 可热重载的配置模块：`auth`（登录鉴权）、`scheduler`（调度器）、`notifications`（通知策略）、`retention`（数据保留）。
+- 可热重载的配置模块：`app`（应用设置）、`auth`（登录鉴权）、`scheduler`（调度器）、`notifications`（通知策略）、`retention`（数据保留）、`proxy`（全局代理）、`upstream`（上游 HTTP 配置）。
 - 点击”应用配置”后，调度器会按新的 cron 间隔重启，通知策略（合并策略、最小变化百分比、订阅告警阈值、冷却时间等）会即时更新。
 - 验证码服务和通知渠道的增删改本身即写库实时生效，无需额外应用。
 - 其他配置（如数据库连接、HTTP 端口、日志等级）需要重启服务。
@@ -863,7 +932,7 @@ data: {“event”:”progress”,”message”:”...”,”step”:1,”total�
 - 上游公告按”公告保留天数”清理，0 表示不清理。
 - 倍率变化日志默认不清理。
 
-这些配置可以在系统设置页调整，也可以通过配置文件和环境变量管理。点击”应用配置”后，`auth`、`scheduler`、`notifications`、`retention` 会立即生效，调度器会按新配置重启。
+这些配置可以在系统设置页调整，也可以通过配置文件和环境变量管理。点击”应用配置”后，`app`、`auth`、`scheduler`、`notifications`、`retention`、`proxy`、`upstream` 会立即生效，调度器会按新配置重启。
 
 订阅告警阈值配置（在系统设置 -> 通知配置中调整）：
 
