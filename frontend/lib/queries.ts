@@ -26,6 +26,7 @@ export interface QueryState<T> {
   loading: boolean
   error: string | null
   refetch: () => void
+  setData: (data: T) => void
 }
 
 /**
@@ -123,6 +124,10 @@ function useApi<T>(path: string | null, watchRefresh = true): QueryState<T> {
     loading,
     error,
     refetch: () => setBump((b) => b + 1),
+    setData: (nextData) => {
+      hasDataRef.current = true
+      setData(nextData)
+    },
   }
 }
 

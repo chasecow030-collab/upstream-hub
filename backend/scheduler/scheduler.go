@@ -25,6 +25,7 @@ type Scheduler struct {
 	announcements *storage.UpstreamAnnouncements
 	captchas      *storage.Captchas
 	cipher        *crypto.Cipher
+	proxy         config.ProxyConfig
 }
 
 func New(
@@ -36,6 +37,7 @@ func New(
 	announcements *storage.UpstreamAnnouncements,
 	captchas *storage.Captchas,
 	cipher *crypto.Cipher,
+	proxy config.ProxyConfig,
 	log *slog.Logger,
 ) *Scheduler {
 	return &Scheduler{
@@ -49,6 +51,7 @@ func New(
 		announcements: announcements,
 		captchas:      captchas,
 		cipher:        cipher,
+		proxy:         proxy,
 	}
 }
 
@@ -89,7 +92,7 @@ func (s *Scheduler) runBalance() {
 	defer cancel()
 	s.monitor.ScanAllBalances(ctx)
 	if s.captchas != nil && s.cipher != nil {
-		if _, err := captcha.RefreshAllBalances(ctx, s.captchas, s.cipher, s.log); err != nil {
+		if _, err := captcha.RefreshAllBalancesWithProxy(ctx, s.captchas, s.cipher, s.log, s.proxy); err != nil {
 			s.log.Warn("refresh captcha balances failed", "err", err)
 		}
 	}

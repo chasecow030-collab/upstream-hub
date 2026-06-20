@@ -1,10 +1,6 @@
 package storage
 
-import (
-	"time"
-
-	"gorm.io/gorm"
-)
+import "time"
 
 // ChannelType 上游渠道类型。
 type ChannelType string
@@ -48,6 +44,7 @@ type Channel struct {
 	TurnstileEnabled    bool           `gorm:"default:false" json:"turnstile_enabled"`
 	IgnoreAnnouncements bool           `gorm:"default:false" json:"ignore_announcements"`
 	SubscriptionEnabled bool           `gorm:"default:false" json:"subscription_enabled"`
+	ProxyEnabled        bool           `gorm:"default:false" json:"proxy_enabled"`
 	CaptchaConfigID     *uint          `json:"captcha_config_id,omitempty"`
 	BalanceThreshold    float64        `gorm:"default:0" json:"balance_threshold"`
 	MonitorEnabled      bool           `gorm:"default:true" json:"monitor_enabled"`
@@ -59,9 +56,8 @@ type Channel struct {
 	TotalCost     *float64   `json:"total_cost,omitempty"`
 	LastError     string     `gorm:"type:text" json:"last_error,omitempty"`
 
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 func (Channel) TableName() string { return "channels" }
@@ -100,13 +96,13 @@ type CaptchaConfig struct {
 	Endpoint     string              `gorm:"size:512" json:"endpoint,omitempty"`
 	Extra        string              `gorm:"type:text" json:"extra,omitempty"`
 	Enabled      bool                `gorm:"default:true" json:"enabled"`
+	ProxyEnabled bool                `gorm:"default:false" json:"proxy_enabled"`
 	LastBalance  *float64            `json:"last_balance,omitempty"`
 	BalanceUnit  string              `gorm:"size:32" json:"balance_unit,omitempty"`
 	BalanceAt    *time.Time          `json:"balance_at,omitempty"`
 	BalanceError string              `gorm:"type:text" json:"balance_error,omitempty"`
 	CreatedAt    time.Time           `json:"created_at"`
 	UpdatedAt    time.Time           `json:"updated_at"`
-	DeletedAt    gorm.DeletedAt      `gorm:"index" json:"-"`
 }
 
 func (CaptchaConfig) TableName() string { return "captcha_configs" }
@@ -203,9 +199,9 @@ type NotificationChannel struct {
 	ConfigCipher  string                  `gorm:"type:text;not null" json:"-"`
 	Subscriptions string                  `gorm:"size:4096;not null;default:'[]'" json:"subscriptions"`
 	Enabled       bool                    `gorm:"default:true" json:"enabled"`
+	ProxyEnabled  bool                    `gorm:"default:false" json:"proxy_enabled"`
 	CreatedAt     time.Time               `json:"created_at"`
 	UpdatedAt     time.Time               `json:"updated_at"`
-	DeletedAt     gorm.DeletedAt          `gorm:"index" json:"-"`
 }
 
 func (NotificationChannel) TableName() string { return "notification_channels" }

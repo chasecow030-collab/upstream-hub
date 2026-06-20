@@ -52,13 +52,13 @@ function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: 
     <div className="rounded-lg border border-border bg-popover px-3 py-2 shadow-md">
       <p className="text-xs text-muted-foreground">{label}</p>
       {balance != null ? (
-        <p className="text-sm font-semibold text-foreground">
+        <p className="text-sm font-semibold text-brand">
           {"余额："}{money(balance)}
         </p>
       ) : null}
       {cost != null ? (
         <p className="mt-1 text-sm font-semibold text-warning">
-          {"当日消费："}{money(cost)}
+          {"消费："}{money(cost)}
         </p>
       ) : null}
     </div>

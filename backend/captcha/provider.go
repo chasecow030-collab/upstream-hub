@@ -21,11 +21,16 @@ type Provider interface {
 	SolveTurnstile(ctx context.Context, siteKey, pageURL string) (string, error)
 }
 
+type ProxySetter interface {
+	SetProxy(proxyURL string)
+}
+
 // Config 构造 Provider 所需的配置参数。APIKey 来自 storage.CaptchaConfig 解密后填入。
 type Config struct {
 	APIKey   string
 	Endpoint string
 	Extra    string // JSON
+	ProxyURL string
 }
 
 // Factory 用 Config 构造一个 Provider。
@@ -45,6 +50,10 @@ func Register(t storage.CaptchaProviderType, f Factory) {
 
 // Build 根据 CaptchaConfig + 已解密的 APIKey 构造 Provider。
 func Build(cfg *storage.CaptchaConfig, apiKey string) (Provider, error) {
+	return BuildWithProxy(cfg, apiKey, "")
+}
+
+func BuildWithProxy(cfg *storage.CaptchaConfig, apiKey string, proxyURL string) (Provider, error) {
 	if cfg == nil {
 		return nil, errors.New("captcha config is nil")
 	}
@@ -54,5 +63,11 @@ func Build(cfg *storage.CaptchaConfig, apiKey string) (Provider, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown captcha provider: %s", cfg.Type)
 	}
-	return f(Config{APIKey: apiKey, Endpoint: cfg.Endpoint, Extra: cfg.Extra}), nil
+	p := f(Config{APIKey: apiKey, Endpoint: cfg.Endpoint, Extra: cfg.Extra, ProxyURL: proxyURL})
+	if proxyURL != "" {
+		if setter, ok := p.(ProxySetter); ok {
+			setter.SetProxy(proxyURL)
+		}
+	}
+	return p, nil
 }

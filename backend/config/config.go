@@ -19,12 +19,13 @@ type Config struct {
 	Auth          AuthConfig          `mapstructure:"auth" yaml:"auth" json:"auth"`
 	Scheduler     SchedulerConfig     `mapstructure:"scheduler" yaml:"scheduler" json:"scheduler"`
 	Notifications NotificationsConfig `mapstructure:"notifications" yaml:"notifications" json:"notifications"`
+	Proxy         ProxyConfig         `mapstructure:"proxy" yaml:"proxy" json:"proxy"`
+	Upstream      UpstreamConfig      `mapstructure:"upstream" yaml:"upstream" json:"upstream"`
 	Log           LogConfig           `mapstructure:"log" yaml:"log" json:"log"`
 }
 
 type AppConfig struct {
 	Title              string `mapstructure:"title" yaml:"title" json:"title"`
-	Version            string `mapstructure:"version" yaml:"version" json:"version"`
 	NotificationPrefix string `mapstructure:"notificationPrefix" yaml:"notificationPrefix" json:"notificationPrefix"`
 }
 
@@ -123,6 +124,36 @@ type NotificationsConfig struct {
 	SendMaxAttempts                          int     `mapstructure:"sendMaxAttempts" yaml:"sendMaxAttempts" json:"sendMaxAttempts"`
 }
 
+type ProxyConfig struct {
+	Enabled             bool   `mapstructure:"enabled" yaml:"enabled" json:"enabled"`
+	VersionCheckEnabled bool   `mapstructure:"versionCheckEnabled" yaml:"versionCheckEnabled" json:"versionCheckEnabled"`
+	Protocol            string `mapstructure:"protocol" yaml:"protocol" json:"protocol"`
+	Host                string `mapstructure:"host" yaml:"host" json:"host"`
+	Port                int    `mapstructure:"port" yaml:"port" json:"port"`
+	Username            string `mapstructure:"username" yaml:"username" json:"username"`
+	Password            string `mapstructure:"password" yaml:"password" json:"password"`
+}
+
+const (
+	DefaultUpstreamTimeoutSeconds = 30
+	DefaultUpstreamUserAgent      = "upstream-hub/0.1"
+)
+
+type UpstreamConfig struct {
+	TimeoutSeconds int    `mapstructure:"timeoutSeconds" yaml:"timeoutSeconds" json:"timeoutSeconds"`
+	UserAgent      string `mapstructure:"userAgent" yaml:"userAgent" json:"userAgent"`
+}
+
+func (u UpstreamConfig) WithDefaults() UpstreamConfig {
+	if u.TimeoutSeconds <= 0 {
+		u.TimeoutSeconds = DefaultUpstreamTimeoutSeconds
+	}
+	if strings.TrimSpace(u.UserAgent) == "" {
+		u.UserAgent = DefaultUpstreamUserAgent
+	}
+	return u
+}
+
 type LogConfig struct {
 	Level  string `mapstructure:"level" yaml:"level" json:"level"`
 	Format string `mapstructure:"format" yaml:"format" json:"format"`
@@ -208,6 +239,7 @@ func load(path string, withEnv bool) (*Config, string, error) {
 	if err := v.Unmarshal(cfg); err != nil {
 		return nil, "", fmt.Errorf("unmarshal config: %w", err)
 	}
+	cfg.Upstream = cfg.Upstream.WithDefaults()
 	return cfg, v.ConfigFileUsed(), nil
 }
 
@@ -298,6 +330,14 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("notifications.subscriptionExpiryThresholdHours", 0)
 	v.SetDefault("notifications.subscriptionAlertCooldownMinutes", 1440)
 	v.SetDefault("notifications.sendMaxAttempts", 3)
+
+	v.SetDefault("proxy.protocol", "http")
+	v.SetDefault("proxy.port", 0)
+	v.SetDefault("proxy.enabled", false)
+	v.SetDefault("proxy.versionCheckEnabled", false)
+
+	v.SetDefault("upstream.timeoutSeconds", DefaultUpstreamTimeoutSeconds)
+	v.SetDefault("upstream.userAgent", DefaultUpstreamUserAgent)
 
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.format", "text")

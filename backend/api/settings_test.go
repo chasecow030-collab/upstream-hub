@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -20,7 +19,6 @@ func TestSaveSettingsKeepsAppVersion(t *testing.T) {
 	cfg := &config.Config{
 		App: config.AppConfig{
 			Title:              "Old",
-			Version:            "v1.2.3",
 			NotificationPrefix: "[Old] ",
 		},
 	}
@@ -31,14 +29,16 @@ func TestSaveSettingsKeepsAppVersion(t *testing.T) {
 	r := gin.New()
 	api := r.Group("/api")
 	registerSettings(api, &Deps{
-		Runtime: runtimeconfig.New(path, "", nil, nil, nil, nil, nil),
+		Runtime: runtimeconfig.New(path, "", nil, nil, nil, nil, nil, config.ProxyConfig{}, config.UpstreamConfig{}, nil),
 	})
 
 	body := `{
-		"app":{"title":"New","version":"changed","notificationPrefix":"[New] "},
+		"app":{"title":"New","notificationPrefix":"[New] "},
 		"auth":{"enabled":false,"username":"admin","password":"","tokenSecret":"","sessionTTLHours":168},
 		"scheduler":{"balanceCron":"37 */15 * * * *","rateCron":"13 */30 * * * *","concurrency":4,"retention":{"cron":"0 17 3 * * *","monitorLogsDays":30,"balanceSnapshotsDays":90,"notificationLogsDays":90,"announcementsDays":90}},
-		"notifications":{"batchRateChanges":true,"minChangePct":0,"balanceLowCooldownMinutes":60,"subscriptionDailyRemainingThresholdPct":0,"subscriptionWeeklyRemainingThresholdPct":0,"subscriptionMonthlyRemainingThresholdPct":0,"subscriptionExpiryThresholdHours":0,"subscriptionAlertCooldownMinutes":1440,"sendMaxAttempts":3}
+		"notifications":{"batchRateChanges":true,"minChangePct":0,"balanceLowCooldownMinutes":60,"subscriptionDailyRemainingThresholdPct":0,"subscriptionWeeklyRemainingThresholdPct":0,"subscriptionMonthlyRemainingThresholdPct":0,"subscriptionExpiryThresholdHours":0,"subscriptionAlertCooldownMinutes":1440,"sendMaxAttempts":3},
+		"proxy":{"enabled":true,"versionCheckEnabled":true,"protocol":"socks5","host":"127.0.0.1","port":1080,"username":"u","password":"p"},
+		"upstream":{"timeoutSeconds":45,"userAgent":"custom-agent"}
 	}`
 	req := httptest.NewRequest(http.MethodPut, "/api/settings/config", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -58,8 +58,10 @@ func TestSaveSettingsKeepsAppVersion(t *testing.T) {
 	if got.App.NotificationPrefix != "[New] " {
 		t.Fatalf("notification prefix = %q", got.App.NotificationPrefix)
 	}
-	if got.App.Version != "v1.2.3" {
-		b, _ := json.Marshal(got.App)
-		t.Fatalf("app = %s", b)
+	if !got.Proxy.Enabled || !got.Proxy.VersionCheckEnabled || got.Proxy.Protocol != "socks5" || got.Proxy.Host != "127.0.0.1" || got.Proxy.Port != 1080 || got.Proxy.Username != "u" || got.Proxy.Password != "p" {
+		t.Fatalf("proxy = %#v", got.Proxy)
+	}
+	if got.Upstream.TimeoutSeconds != 45 || got.Upstream.UserAgent != "custom-agent" {
+		t.Fatalf("upstream = %#v", got.Upstream)
 	}
 }

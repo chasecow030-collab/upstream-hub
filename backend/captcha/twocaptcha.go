@@ -41,6 +41,12 @@ func newTwoCaptcha(c Config) *twoCaptcha {
 	}
 }
 
+func (p *twoCaptcha) SetProxy(proxyURL string) {
+	if proxyURL != "" {
+		p.http.SetProxy(proxyURL)
+	}
+}
+
 type twoCaptchaCreateResp struct {
 	ErrorID          int    `json:"errorId"`
 	ErrorCode        string `json:"errorCode"`

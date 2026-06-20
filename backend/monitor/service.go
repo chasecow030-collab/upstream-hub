@@ -390,6 +390,8 @@ func (s *Service) prepare(ctx context.Context, c *storage.Channel) (*connector.C
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	s.channelSvc.ApplyHTTPConfig(conn)
+	s.channelSvc.ApplyProxy(conn, resolved)
 	session, err := s.channelSvc.EnsureSession(ctx, c, resolved, conn)
 	if err != nil {
 		return nil, nil, nil, err

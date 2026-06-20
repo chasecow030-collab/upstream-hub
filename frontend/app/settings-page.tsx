@@ -5,10 +5,12 @@ import {
   Clock3,
   MonitorCog,
   KeyRound,
+  Network,
   PencilLine,
   Plus,
   RefreshCw,
   Send,
+  Server,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
@@ -17,6 +19,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -25,6 +34,7 @@ import { NotificationFormDialog } from "@/components/monitor/notification-form-d
 import { apiFetch } from "@/lib/api";
 import { useTriggerRefresh } from "@/lib/refresh-context";
 import type {
+  AppVersion,
   ApplyConfigResult,
   CaptchaConfig,
   NotificationChannel,
@@ -37,6 +47,7 @@ import {
   useDashboardSummary,
   useNotificationLogs,
   useNotificationChannels,
+  useAppVersion,
   useSystemConfig,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -45,17 +56,29 @@ function num(v: string) {
   return Number(v || 0);
 }
 
+interface ProxyTestResult {
+  ok: boolean;
+  latency_ms: number;
+  ip: string;
+  provider: string;
+  error?: string;
+}
+
 export default function SettingsPage() {
   const query = useSystemConfig();
   const notifications = useNotificationChannels();
   const captchas = useCaptchaConfigs();
   const summary = useDashboardSummary();
   const notificationLogs = useNotificationLogs(1, 10);
+  const appVersion = useAppVersion();
   const refresh = useTriggerRefresh();
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [form, setForm] = useState<SystemConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [configSavedPendingApply, setConfigSavedPendingApply] = useState(false);
+  const [testingProxy, setTestingProxy] = useState(false);
+  const [checkingVersion, setCheckingVersion] = useState(false);
   const [editingNotification, setEditingNotification] =
     useState<NotificationChannel | null>(null);
   const [notificationOpen, setNotificationOpen] = useState(false);
@@ -68,12 +91,19 @@ export default function SettingsPage() {
   );
   const [busyCaptchaID, setBusyCaptchaID] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState("system");
+  const [versionInfo, setVersionInfo] = useState<AppVersion | null>(null);
 
   useEffect(() => {
     if (query.data?.config) {
       setForm(query.data.config);
     }
   }, [query.data]);
+
+  useEffect(() => {
+    if (appVersion.data) {
+      setVersionInfo(appVersion.data);
+    }
+  }, [appVersion.data]);
 
   if (query.loading && !form) {
     return (
@@ -185,6 +215,7 @@ export default function SettingsPage() {
         body: JSON.stringify(form),
       });
       toast.success("已写入配置文件");
+      setConfigSavedPendingApply(true);
       query.refetch();
       refresh();
     } catch (err) {
@@ -201,12 +232,55 @@ export default function SettingsPage() {
         method: "POST",
       });
       toast.success(result.message);
+      setConfigSavedPendingApply(false);
       query.refetch();
       refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "应用失败");
     } finally {
       setApplying(false);
+    }
+  }
+
+  async function handleTestProxy() {
+    setTestingProxy(true);
+    try {
+      const result = await apiFetch<ProxyTestResult>("/settings/proxy/test", {
+        method: "POST",
+        body: JSON.stringify(form?.proxy ?? {}),
+      });
+      if (result.ok) {
+        toast.success(
+          `代理可用，出口 IP ${result.ip}，延迟 ${result.latency_ms}ms`,
+        );
+      } else {
+        toast.error(result.error ?? "代理测试失败");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "代理测试失败");
+    } finally {
+      setTestingProxy(false);
+    }
+  }
+
+  async function handleCheckVersion() {
+    setCheckingVersion(true);
+    try {
+      const result = await apiFetch<AppVersion>("/version?force=1");
+      setVersionInfo(result);
+      appVersion.setData(result);
+      if (result.update_error) {
+        toast.error(result.update_error);
+      } else if (result.update_available && result.latest_version) {
+        window.alert(`发现新版本 ${result.latest_version}`);
+        toast.warning(`发现新版本 ${result.latest_version}`);
+      } else {
+        toast.success("当前已是最新版本");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "检测更新失败");
+    } finally {
+      setCheckingVersion(false);
     }
   }
 
@@ -251,6 +325,41 @@ export default function SettingsPage() {
                 title="应用信息"
                 description="控制页面标题和通知标题前缀。"
               >
+                <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
+                  <Badge variant="outline" className="border-border bg-background">
+                    当前版本 {versionInfo?.version || "加载中"}
+                  </Badge>
+                  {versionInfo?.latest_version ? (
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        "border-transparent",
+                        versionInfo.update_available
+                          ? "bg-amber-50 text-amber-700"
+                          : "bg-emerald-50 text-emerald-700",
+                      )}
+                    >
+                      {versionInfo.update_available
+                        ? `可更新 ${versionInfo.latest_version}`
+                        : "已是最新"}
+                    </Badge>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 border-border bg-background px-2 text-xs"
+                    onClick={handleCheckVersion}
+                    disabled={checkingVersion}
+                  >
+                    <RefreshCw
+                      className={cn(
+                        "size-3.5",
+                        checkingVersion ? "animate-spin" : "",
+                      )}
+                    />
+                    {checkingVersion ? "检测中..." : "检测更新"}
+                  </Button>
+                </div>
                 <div className="grid gap-4 md:grid-cols-2">
                   <Field
                     label="应用标题"
@@ -788,6 +897,203 @@ export default function SettingsPage() {
             </div>
           </SectionCard>
 
+          <SectionCard
+            icon={<Server className="size-4 text-indigo-600" />}
+            title="上游请求"
+            description="配置渠道访问上游站点时使用的超时时间和 User-Agent。"
+          >
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="超时时间（秒）" description="小于等于 0 时使用默认 30 秒。">
+                <Input
+                  type="number"
+                  min={0}
+                  value={String(form.upstream.timeoutSeconds)}
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            upstream: {
+                              ...prev.upstream,
+                              timeoutSeconds: num(e.target.value),
+                            },
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field label="User-Agent" description="为空时使用 upstream-hub/0.1。">
+                <Input
+                  value={form.upstream.userAgent}
+                  placeholder="upstream-hub/0.1"
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            upstream: {
+                              ...prev.upstream,
+                              userAgent: e.target.value,
+                            },
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              </Field>
+            </div>
+          </SectionCard>
+
+          <SectionCard
+            icon={<Network className="size-4 text-cyan-600" />}
+            title="代理 IP"
+            description="配置渠道上游请求使用的全局代理。只有渠道里开启代理 IP 的账号会使用这里的配置。"
+            action={
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-border bg-background"
+                onClick={handleTestProxy}
+                disabled={testingProxy}
+              >
+                <RefreshCw
+                  className={cn("size-3.5", testingProxy ? "animate-spin" : "")}
+                />
+                {testingProxy ? "测试中..." : "测试代理"}
+              </Button>
+            }
+          >
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <InlineSwitch
+                id="proxy-enabled"
+                label="启用全局代理"
+                description="关闭后所有已勾选代理 IP 的对象也会保持直连。"
+                checked={form.proxy.enabled}
+                onCheckedChange={(checked) =>
+                  setForm((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          proxy: { ...prev.proxy, enabled: checked },
+                        }
+                      : prev,
+                  )
+                }
+              />
+              <InlineSwitch
+                id="proxy-version-check"
+                label="检测更新走代理"
+                description="开启后顶部自动检测更新和这里的检测更新会使用代理。"
+                checked={form.proxy.versionCheckEnabled}
+                onCheckedChange={(checked) =>
+                  setForm((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          proxy: {
+                            ...prev.proxy,
+                            versionCheckEnabled: checked,
+                          },
+                        }
+                      : prev,
+                  )
+                }
+              />
+              <Field label="协议" description="支持 HTTP、HTTPS 和 SOCKS5。">
+                <Select
+                  value={form.proxy.protocol}
+                  onValueChange={(value) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            proxy: {
+                              ...prev.proxy,
+                              protocol: value as "http" | "https" | "socks5",
+                            },
+                          }
+                        : prev,
+                    )
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="http">HTTP</SelectItem>
+                    <SelectItem value="https">HTTPS</SelectItem>
+                    <SelectItem value="socks5">SOCKS5</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="主机" description="代理服务器地址，不含协议。">
+                <Input
+                  value={form.proxy.host}
+                  placeholder="127.0.0.1"
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            proxy: { ...prev.proxy, host: e.target.value },
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field label="端口" description="代理服务监听端口。">
+                <Input
+                  type="number"
+                  value={String(form.proxy.port || "")}
+                  placeholder="7890"
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            proxy: { ...prev.proxy, port: num(e.target.value) },
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field label="账号（可选）" description="代理认证用户名。">
+                <Input
+                  value={form.proxy.username}
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            proxy: { ...prev.proxy, username: e.target.value },
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              </Field>
+              <Field label="密码（可选）" description="代理认证密码。">
+                <Input
+                  type="password"
+                  value={form.proxy.password}
+                  onChange={(e) =>
+                    setForm((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            proxy: { ...prev.proxy, password: e.target.value },
+                          }
+                        : prev,
+                    )
+                  }
+                />
+              </Field>
+            </div>
+          </SectionCard>
+
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-5">
             <Button onClick={handleSave} disabled={saving || applying}>
               {saving ? "保存中..." : "保存"}
@@ -799,8 +1105,17 @@ export default function SettingsPage() {
             >
               {applying ? "应用中..." : "应用"}
             </Button>
-            <span className="text-xs text-muted-foreground">
-              保存写入配置文件，应用让鉴权、调度、通知策略立即更新。
+            <span
+              className={cn(
+                "text-xs",
+                configSavedPendingApply
+                  ? "font-medium text-amber-700"
+                  : "text-muted-foreground",
+              )}
+            >
+              {configSavedPendingApply
+                ? "配置已保存但尚未应用，点击应用后才会立即生效。"
+                : "保存写入配置文件，应用让鉴权、调度、通知策略、代理和上游请求配置立即更新。"}
             </span>
           </div>
             </CardContent>
@@ -893,6 +1208,14 @@ export default function SettingsPage() {
                               >
                                 {channel.enabled ? "启用中" : "已禁用"}
                               </Badge>
+                              {channel.proxy_enabled ? (
+                                <Badge
+                                  variant="outline"
+                                  className="border-transparent bg-cyan-50 text-cyan-700"
+                                >
+                                  代理 IP
+                                </Badge>
+                              ) : null}
                             </div>
                             <p className="text-xs text-muted-foreground">
                               {subCount === 0
@@ -1007,6 +1330,14 @@ export default function SettingsPage() {
                           >
                             {item.enabled ? "启用中" : "已禁用"}
                           </Badge>
+                          {item.proxy_enabled ? (
+                            <Badge
+                              variant="outline"
+                              className="border-transparent bg-cyan-50 text-cyan-700"
+                            >
+                              代理 IP
+                            </Badge>
+                          ) : null}
                         </div>
                         <p className="text-xs text-muted-foreground">
                           {item.endpoint

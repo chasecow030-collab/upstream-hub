@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -43,16 +44,19 @@ type githubReleaseResponse struct {
 
 func registerVersion(api *gin.RouterGroup, d *Deps) {
 	api.GET("/version", func(c *gin.Context) {
-		c.JSON(http.StatusOK, buildVersionResponse(c.Request.Context(), d))
+		force := c.Query("force") == "1" || strings.EqualFold(c.Query("force"), "true")
+		c.JSON(http.StatusOK, buildVersionResponse(c.Request.Context(), d, force))
 	})
 }
 
-func buildVersionResponse(ctx context.Context, d *Deps) versionResponse {
-	app := config.AppConfig{Title: "Upstream-hub", Version: global.VERSION}
+func buildVersionResponse(ctx context.Context, d *Deps, force bool) versionResponse {
+	app := config.AppConfig{Title: "Upstream-hub"}
+	proxyCfg := config.ProxyConfig{}
 	if d != nil && d.Runtime != nil {
 		if cfg, err := config.LoadFile(d.Runtime.ConfigPath()); err == nil {
 			app = cfg.App
 		}
+		proxyCfg = d.Runtime.CurrentProxy()
 	}
 
 	resp := versionResponse{
@@ -62,7 +66,7 @@ func buildVersionResponse(ctx context.Context, d *Deps) versionResponse {
 		RepoURL: githubRepoURL,
 	}
 
-	latest, releaseURL, err := fetchLatestGitHubRelease(ctx)
+	latest, releaseURL, err := fetchLatestGitHubRelease(ctx, versionCheckClient(proxyCfg, force))
 	if err != nil {
 		resp.UpdateError = err.Error()
 		return resp
@@ -73,7 +77,30 @@ func buildVersionResponse(ctx context.Context, d *Deps) versionResponse {
 	return resp
 }
 
-func fetchLatestGitHubRelease(ctx context.Context) (string, string, error) {
+func versionCheckClient(proxyCfg config.ProxyConfig, force bool) *http.Client {
+	if !proxyCfg.VersionCheckEnabled && !force {
+		return githubReleaseClient
+	}
+	proxyURL, err := proxyCfg.ActiveURL()
+	if err != nil || proxyURL == "" {
+		return githubReleaseClient
+	}
+	u, err := url.Parse(proxyURL)
+	if err != nil {
+		return githubReleaseClient
+	}
+	return &http.Client{
+		Timeout: githubReleaseClient.Timeout,
+		Transport: &http.Transport{
+			Proxy: http.ProxyURL(u),
+		},
+	}
+}
+
+func fetchLatestGitHubRelease(ctx context.Context, client *http.Client) (string, string, error) {
+	if client == nil {
+		client = githubReleaseClient
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, githubLatestReleaseURL, nil)
 	if err != nil {
 		return "", "", err
@@ -81,7 +108,7 @@ func fetchLatestGitHubRelease(ctx context.Context) (string, string, error) {
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "upstream-hub")
 
-	resp, err := githubReleaseClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", "", err
 	}

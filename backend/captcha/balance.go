@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bejix/upstream-hub/backend/config"
 	"github.com/bejix/upstream-hub/backend/crypto"
 	"github.com/bejix/upstream-hub/backend/storage"
 	"github.com/go-resty/resty/v2"
@@ -32,6 +33,10 @@ type balanceResp struct {
 }
 
 func FetchBalance(ctx context.Context, cfg *storage.CaptchaConfig, apiKey string) (*BalanceResult, error) {
+	return FetchBalanceWithProxy(ctx, cfg, apiKey, "")
+}
+
+func FetchBalanceWithProxy(ctx context.Context, cfg *storage.CaptchaConfig, apiKey string, proxyURL string) (*BalanceResult, error) {
 	if cfg == nil {
 		return nil, errors.New("captcha config is nil")
 	}
@@ -42,7 +47,11 @@ func FetchBalance(ctx context.Context, cfg *storage.CaptchaConfig, apiKey string
 	if err != nil {
 		return nil, err
 	}
-	resp, err := resty.New().SetTimeout(30*time.Second).R().
+	client := resty.New().SetTimeout(30 * time.Second)
+	if proxyURL != "" {
+		client.SetProxy(proxyURL)
+	}
+	resp, err := client.R().
 		SetContext(ctx).
 		SetHeader("Content-Type", "application/json").
 		SetBody(map[string]any{"clientKey": apiKey}).
@@ -68,13 +77,27 @@ func FetchBalance(ctx context.Context, cfg *storage.CaptchaConfig, apiKey string
 }
 
 func RefreshBalance(ctx context.Context, repo *storage.Captchas, cipher *crypto.Cipher, cfg *storage.CaptchaConfig) (*storage.CaptchaConfig, error) {
+	return RefreshBalanceWithProxy(ctx, repo, cipher, cfg, config.ProxyConfig{})
+}
+
+func RefreshBalanceWithProxy(ctx context.Context, repo *storage.Captchas, cipher *crypto.Cipher, cfg *storage.CaptchaConfig, proxyCfg config.ProxyConfig) (*storage.CaptchaConfig, error) {
 	apiKey, err := cipher.Decrypt(cfg.APIKeyCipher)
 	if err != nil {
 		return cfg, err
 	}
 
 	now := time.Now()
-	res, err := FetchBalance(ctx, cfg, apiKey)
+	proxyURL := ""
+	if cfg.ProxyEnabled {
+		proxyURL, err = proxyCfg.ActiveURL()
+		if err != nil {
+			_ = repo.UpdateBalance(cfg.ID, cfg.LastBalance, cfg.BalanceUnit, err.Error(), now)
+			cfg.BalanceAt = &now
+			cfg.BalanceError = err.Error()
+			return cfg, err
+		}
+	}
+	res, err := FetchBalanceWithProxy(ctx, cfg, apiKey, proxyURL)
 	if err != nil {
 		_ = repo.UpdateBalance(cfg.ID, cfg.LastBalance, cfg.BalanceUnit, err.Error(), now)
 		cfg.BalanceAt = &now
@@ -94,6 +117,10 @@ func RefreshBalance(ctx context.Context, repo *storage.Captchas, cipher *crypto.
 }
 
 func RefreshAllBalances(ctx context.Context, repo *storage.Captchas, cipher *crypto.Cipher, log *slog.Logger) ([]BalanceRefreshResult, error) {
+	return RefreshAllBalancesWithProxy(ctx, repo, cipher, log, config.ProxyConfig{})
+}
+
+func RefreshAllBalancesWithProxy(ctx context.Context, repo *storage.Captchas, cipher *crypto.Cipher, log *slog.Logger, proxyCfg config.ProxyConfig) ([]BalanceRefreshResult, error) {
 	list, err := repo.List()
 	if err != nil {
 		return nil, err
@@ -101,7 +128,7 @@ func RefreshAllBalances(ctx context.Context, repo *storage.Captchas, cipher *cry
 	results := make([]BalanceRefreshResult, 0, len(list))
 	for i := range list {
 		cfg := &list[i]
-		updated, err := RefreshBalance(ctx, repo, cipher, cfg)
+		updated, err := RefreshBalanceWithProxy(ctx, repo, cipher, cfg, proxyCfg)
 		if err != nil && log != nil {
 			log.Warn("refresh captcha balance failed", "captcha", cfg.Name, "type", cfg.Type, "err", err)
 		}

@@ -36,6 +36,7 @@ interface FormState {
   api_key: string
   endpoint: string
   enabled: boolean
+  proxy_enabled: boolean
 }
 
 function initialState(c?: CaptchaConfig | null): FormState {
@@ -45,6 +46,7 @@ function initialState(c?: CaptchaConfig | null): FormState {
     api_key: "",
     endpoint: c?.endpoint ?? "",
     enabled: c?.enabled ?? true,
+    proxy_enabled: c?.proxy_enabled ?? false,
   }
 }
 
@@ -73,6 +75,7 @@ export function CaptchaFormDialog({ open, onOpenChange, config }: CaptchaFormDia
         type: form.type,
         endpoint: form.endpoint,
         enabled: form.enabled,
+        proxy_enabled: form.proxy_enabled,
       }
       if (form.api_key) body.api_key = form.api_key
       if (isEdit) {
@@ -188,6 +191,18 @@ export function CaptchaFormDialog({ open, onOpenChange, config }: CaptchaFormDia
             <Switch
               checked={form.enabled}
               onCheckedChange={(v) => setForm({ ...form, enabled: v })}
+              disabled={submitting}
+            />
+          </div>
+
+          <div className="flex items-start justify-between gap-3 rounded-lg border border-border px-3 py-2">
+            <div>
+              <p className="text-sm font-medium">启用代理 IP</p>
+              <p className="text-xs text-muted-foreground">全局代理启用后，此打码平台请求走系统代理配置</p>
+            </div>
+            <Switch
+              checked={form.proxy_enabled}
+              onCheckedChange={(v) => setForm({ ...form, proxy_enabled: v })}
               disabled={submitting}
             />
           </div>

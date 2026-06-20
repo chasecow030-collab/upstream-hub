@@ -83,6 +83,72 @@ func TestAggregateBalanceTrend(t *testing.T) {
 	}
 }
 
+func TestChannelProxyEnabledPersists(t *testing.T) {
+	db := openTestDB(t)
+	channels := NewChannels(db)
+	ch := &Channel{
+		Name:           "proxy-channel",
+		Type:           ChannelTypeNewAPI,
+		SiteURL:        "https://example.com",
+		Username:       "u",
+		PasswordCipher: "x",
+		ProxyEnabled:   true,
+		MonitorEnabled: true,
+	}
+	if err := channels.Create(ch); err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	got, err := channels.FindByID(ch.ID)
+	if err != nil {
+		t.Fatalf("find channel: %v", err)
+	}
+	if !got.ProxyEnabled {
+		t.Fatal("proxy_enabled = false, want true")
+	}
+}
+
+func TestProxyEnabledPersistsForCaptchaAndNotification(t *testing.T) {
+	db := openTestDB(t)
+
+	captchas := NewCaptchas(db)
+	cfg := &CaptchaConfig{
+		Name:         "solver-proxy",
+		Type:         CaptchaCapSolver,
+		APIKeyCipher: "x",
+		Enabled:      true,
+		ProxyEnabled: true,
+	}
+	if err := captchas.Create(cfg); err != nil {
+		t.Fatalf("create captcha: %v", err)
+	}
+	gotCaptcha, err := captchas.FindByID(cfg.ID)
+	if err != nil {
+		t.Fatalf("find captcha: %v", err)
+	}
+	if !gotCaptcha.ProxyEnabled {
+		t.Fatal("captcha proxy_enabled = false, want true")
+	}
+
+	notifies := NewNotifications(db)
+	notify := &NotificationChannel{
+		Name:         "notify-proxy",
+		Type:         NotifyTelegram,
+		ConfigCipher: "x",
+		Enabled:      true,
+		ProxyEnabled: true,
+	}
+	if err := notifies.CreateChannel(notify); err != nil {
+		t.Fatalf("create notification: %v", err)
+	}
+	gotNotify, err := notifies.FindChannel(notify.ID)
+	if err != nil {
+		t.Fatalf("find notification: %v", err)
+	}
+	if !gotNotify.ProxyEnabled {
+		t.Fatal("notification proxy_enabled = false, want true")
+	}
+}
+
 func TestAggregateBalanceTrendFillsMissingDays(t *testing.T) {
 	db := openTestDB(t)
 	rates := NewRates(db)
@@ -540,5 +606,184 @@ func TestUpdateCosts(t *testing.T) {
 	}
 	if got.TotalCost == nil || *got.TotalCost != 9.87 {
 		t.Fatalf("total cost mismatch: %#v", got.TotalCost)
+	}
+}
+
+func TestHardDeleteAllowsReusingNames(t *testing.T) {
+	db := openTestDB(t)
+
+	channels := NewChannels(db)
+	ch := &Channel{
+		Name:           "demo",
+		Type:           ChannelTypeNewAPI,
+		SiteURL:        "https://example.com",
+		Username:       "u",
+		PasswordCipher: "x",
+		MonitorEnabled: true,
+	}
+	if err := channels.Create(ch); err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	if err := channels.Delete(ch.ID); err != nil {
+		t.Fatalf("delete channel: %v", err)
+	}
+	ch = &Channel{
+		Name:           "demo",
+		Type:           ChannelTypeNewAPI,
+		SiteURL:        "https://example.com",
+		Username:       "u",
+		PasswordCipher: "x",
+		MonitorEnabled: true,
+	}
+	if err := channels.Create(ch); err != nil {
+		t.Fatalf("recreate channel: %v", err)
+	}
+
+	captchas := NewCaptchas(db)
+	cfg := &CaptchaConfig{
+		Name:         "solver",
+		Type:         CaptchaCapSolver,
+		APIKeyCipher: "x",
+		Enabled:      true,
+	}
+	if err := captchas.Create(cfg); err != nil {
+		t.Fatalf("create captcha: %v", err)
+	}
+	if err := captchas.Delete(cfg.ID); err != nil {
+		t.Fatalf("delete captcha: %v", err)
+	}
+	cfg = &CaptchaConfig{
+		Name:         "solver",
+		Type:         CaptchaCapSolver,
+		APIKeyCipher: "x",
+		Enabled:      true,
+	}
+	if err := captchas.Create(cfg); err != nil {
+		t.Fatalf("recreate captcha: %v", err)
+	}
+
+	notifications := NewNotifications(db)
+	notify := &NotificationChannel{
+		Name:         "telegram",
+		Type:         NotifyTelegram,
+		ConfigCipher: "x",
+		Enabled:      true,
+	}
+	if err := notifications.CreateChannel(notify); err != nil {
+		t.Fatalf("create notification channel: %v", err)
+	}
+	if err := notifications.DeleteChannel(notify.ID); err != nil {
+		t.Fatalf("delete notification channel: %v", err)
+	}
+	notify = &NotificationChannel{
+		Name:         "telegram",
+		Type:         NotifyTelegram,
+		ConfigCipher: "x",
+		Enabled:      true,
+	}
+	if err := notifications.CreateChannel(notify); err != nil {
+		t.Fatalf("recreate notification channel: %v", err)
+	}
+}
+
+func TestAutoMigrateDropsDeletedAtColumns(t *testing.T) {
+	db := openTestDB(t)
+
+	for _, ddl := range []string{
+		"ALTER TABLE channels ADD COLUMN deleted_at datetime",
+		"ALTER TABLE captcha_configs ADD COLUMN deleted_at datetime",
+		"ALTER TABLE notification_channels ADD COLUMN deleted_at datetime",
+		"CREATE INDEX idx_channels_deleted_at ON channels(deleted_at)",
+		"CREATE INDEX idx_captcha_configs_deleted_at ON captcha_configs(deleted_at)",
+		"CREATE INDEX idx_notification_channels_deleted_at ON notification_channels(deleted_at)",
+	} {
+		if err := db.Exec(ddl).Error; err != nil {
+			t.Fatalf("exec %q: %v", ddl, err)
+		}
+	}
+
+	now := time.Now()
+	activeChannel := &Channel{
+		Name:           "active-channel",
+		Type:           ChannelTypeNewAPI,
+		SiteURL:        "https://example.com",
+		Username:       "u",
+		PasswordCipher: "x",
+		MonitorEnabled: true,
+	}
+	deletedChannel := &Channel{
+		Name:           "deleted-channel",
+		Type:           ChannelTypeNewAPI,
+		SiteURL:        "https://example.com",
+		Username:       "u",
+		PasswordCipher: "x",
+		MonitorEnabled: true,
+	}
+	if err := db.Create(activeChannel).Error; err != nil {
+		t.Fatalf("create active channel: %v", err)
+	}
+	if err := db.Create(deletedChannel).Error; err != nil {
+		t.Fatalf("create deleted channel: %v", err)
+	}
+	if err := db.Table("channels").Where("id = ?", deletedChannel.ID).Update("deleted_at", now).Error; err != nil {
+		t.Fatalf("mark deleted channel: %v", err)
+	}
+
+	activeCaptcha := &CaptchaConfig{Name: "active-captcha", Type: CaptchaCapSolver, APIKeyCipher: "x", Enabled: true}
+	deletedCaptcha := &CaptchaConfig{Name: "deleted-captcha", Type: CaptchaCapSolver, APIKeyCipher: "x", Enabled: true}
+	if err := db.Create(activeCaptcha).Error; err != nil {
+		t.Fatalf("create active captcha: %v", err)
+	}
+	if err := db.Create(deletedCaptcha).Error; err != nil {
+		t.Fatalf("create deleted captcha: %v", err)
+	}
+	if err := db.Table("captcha_configs").Where("id = ?", deletedCaptcha.ID).Update("deleted_at", now).Error; err != nil {
+		t.Fatalf("mark deleted captcha: %v", err)
+	}
+
+	activeNotify := &NotificationChannel{Name: "active-notify", Type: NotifyTelegram, ConfigCipher: "x", Enabled: true}
+	deletedNotify := &NotificationChannel{Name: "deleted-notify", Type: NotifyTelegram, ConfigCipher: "x", Enabled: true}
+	if err := db.Create(activeNotify).Error; err != nil {
+		t.Fatalf("create active notification channel: %v", err)
+	}
+	if err := db.Create(deletedNotify).Error; err != nil {
+		t.Fatalf("create deleted notification channel: %v", err)
+	}
+	if err := db.Table("notification_channels").Where("id = ?", deletedNotify.ID).Update("deleted_at", now).Error; err != nil {
+		t.Fatalf("mark deleted notification channel: %v", err)
+	}
+
+	if err := AutoMigrate(db); err != nil {
+		t.Fatalf("auto migrate: %v", err)
+	}
+
+	for _, table := range []string{"channels", "captcha_configs", "notification_channels"} {
+		hasColumn, err := tableHasColumn(db, table, "deleted_at")
+		if err != nil {
+			t.Fatalf("inspect %s.deleted_at: %v", table, err)
+		}
+		if hasColumn {
+			t.Fatalf("%s.deleted_at still exists", table)
+		}
+	}
+
+	var count int64
+	if err := db.Model(&Channel{}).Count(&count).Error; err != nil {
+		t.Fatalf("count channels: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("channel count = %d, want 1", count)
+	}
+	if err := db.Model(&CaptchaConfig{}).Count(&count).Error; err != nil {
+		t.Fatalf("count captchas: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("captcha count = %d, want 1", count)
+	}
+	if err := db.Model(&NotificationChannel{}).Count(&count).Error; err != nil {
+		t.Fatalf("count notification channels: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("notification channel count = %d, want 1", count)
 	}
 }

@@ -49,6 +49,7 @@ export interface Channel {
   turnstile_enabled: boolean
   ignore_announcements: boolean
   subscription_enabled: boolean
+  proxy_enabled: boolean
   captcha_config_id?: number | null
   balance_threshold: number
   monitor_enabled: boolean
@@ -76,6 +77,7 @@ export interface CaptchaConfig {
   endpoint?: string
   extra?: string
   enabled: boolean
+  proxy_enabled: boolean
   last_balance?: number | null
   balance_unit?: string
   balance_at?: string | null
@@ -132,6 +134,7 @@ export interface NotificationChannel {
   name: string
   type: NotificationChannelType
   enabled: boolean
+  proxy_enabled: boolean
   subscriptions?: string
   created_at: string
   updated_at: string
@@ -223,7 +226,6 @@ export interface SystemAuthConfig {
 
 export interface AppConfig {
   title: string
-  version: string
   notificationPrefix: string
 }
 
@@ -254,11 +256,28 @@ export interface SystemNotificationsConfig {
   sendMaxAttempts: number
 }
 
+export interface SystemProxyConfig {
+  enabled: boolean
+  versionCheckEnabled: boolean
+  protocol: "http" | "https" | "socks5"
+  host: string
+  port: number
+  username: string
+  password: string
+}
+
+export interface SystemUpstreamConfig {
+  timeoutSeconds: number
+  userAgent: string
+}
+
 export interface SystemConfig {
   app: AppConfig
   auth: SystemAuthConfig
   scheduler: SystemSchedulerConfig
   notifications: SystemNotificationsConfig
+  proxy: SystemProxyConfig
+  upstream: SystemUpstreamConfig
 }
 
 export interface SystemConfigResponse {

@@ -34,6 +34,22 @@ func New() *Client {
 	return &Client{http: c}
 }
 
+func (c *Client) SetProxy(proxyURL string) {
+	if strings.TrimSpace(proxyURL) == "" {
+		return
+	}
+	c.http.SetProxy(proxyURL)
+}
+
+func (c *Client) SetHTTPConfig(cfg connector.HTTPConfig) {
+	if cfg.Timeout > 0 {
+		c.http.SetTimeout(cfg.Timeout)
+	}
+	if strings.TrimSpace(cfg.UserAgent) != "" {
+		c.http.SetHeader("User-Agent", cfg.UserAgent)
+	}
+}
+
 // sub2Resp sub2api 统一响应外壳：{ code, message, data }。code 0 = 成功。
 type sub2Resp struct {
 	Code    int             `json:"code"`

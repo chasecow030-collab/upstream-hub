@@ -73,6 +73,7 @@ interface FormState {
   name: string
   type: NotificationChannelType
   enabled: boolean
+  proxy_enabled: boolean
   cfg: ConfigState
   subs: SubRow[]
 }
@@ -116,6 +117,7 @@ function initialState(c?: NotificationChannel | null): FormState {
     name: c?.name ?? "",
     type: c?.type ?? "telegram",
     enabled: c?.enabled ?? true,
+    proxy_enabled: c?.proxy_enabled ?? false,
     cfg: emptyConfig(),
     subs,
   }
@@ -264,6 +266,7 @@ export function NotificationFormDialog({
         name: form.name,
         type: form.type,
         enabled: form.enabled,
+        proxy_enabled: form.proxy_enabled,
         subscriptions,
       }
       if (configJSON) body.config = configJSON
@@ -355,6 +358,18 @@ export function NotificationFormDialog({
             <Switch
               checked={form.enabled}
               onCheckedChange={(v) => setForm({ ...form, enabled: v })}
+              disabled={submitting}
+            />
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+            <div>
+              <p className="text-sm font-medium">启用代理 IP</p>
+              <p className="text-xs text-muted-foreground">全局代理启用后，此通知渠道请求走系统代理配置</p>
+            </div>
+            <Switch
+              checked={form.proxy_enabled}
+              onCheckedChange={(v) => setForm({ ...form, proxy_enabled: v })}
               disabled={submitting}
             />
           </div>

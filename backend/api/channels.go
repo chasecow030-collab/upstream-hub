@@ -58,6 +58,7 @@ type channelInput struct {
 	TurnstileEnabled    bool                   `json:"turnstile_enabled"`
 	IgnoreAnnouncements bool                   `json:"ignore_announcements"`
 	SubscriptionEnabled bool                   `json:"subscription_enabled"`
+	ProxyEnabled        bool                   `json:"proxy_enabled"`
 	CaptchaConfigID     *uint                  `json:"captcha_config_id"`
 	BalanceThreshold    float64                `json:"balance_threshold"`
 	MonitorEnabled      bool                   `json:"monitor_enabled"`
@@ -73,6 +74,7 @@ type channelUpdateInput struct {
 	TurnstileEnabled    *bool                   `json:"turnstile_enabled"`
 	IgnoreAnnouncements *bool                   `json:"ignore_announcements"`
 	SubscriptionEnabled *bool                   `json:"subscription_enabled"`
+	ProxyEnabled        *bool                   `json:"proxy_enabled"`
 	CaptchaConfigID     *uint                   `json:"captcha_config_id"`
 	BalanceThreshold    *float64                `json:"balance_threshold"`
 	MonitorEnabled      *bool                   `json:"monitor_enabled"`
@@ -148,6 +150,7 @@ func createChannel(c *gin.Context, d *Deps) {
 		TurnstileEnabled:    in.TurnstileEnabled,
 		IgnoreAnnouncements: in.IgnoreAnnouncements,
 		SubscriptionEnabled: in.Type == storage.ChannelTypeSub2API && in.SubscriptionEnabled,
+		ProxyEnabled:        in.ProxyEnabled,
 		CaptchaConfigID:     in.CaptchaConfigID,
 		BalanceThreshold:    in.BalanceThreshold,
 		MonitorEnabled:      in.MonitorEnabled,
@@ -204,6 +207,7 @@ func updateChannel(c *gin.Context, d *Deps) {
 		TurnstileEnabled:    in.TurnstileEnabled,
 		IgnoreAnnouncements: in.IgnoreAnnouncements,
 		SubscriptionEnabled: subscriptionEnabled,
+		ProxyEnabled:        in.ProxyEnabled,
 		CaptchaConfigID:     in.CaptchaConfigID,
 		BalanceThreshold:    in.BalanceThreshold,
 		MonitorEnabled:      in.MonitorEnabled,

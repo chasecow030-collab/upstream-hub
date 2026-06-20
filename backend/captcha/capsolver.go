@@ -41,6 +41,12 @@ func newCapSolver(c Config) *capSolver {
 	}
 }
 
+func (p *capSolver) SetProxy(proxyURL string) {
+	if proxyURL != "" {
+		p.http.SetProxy(proxyURL)
+	}
+}
+
 type capSolverCreateResp struct {
 	ErrorID          int    `json:"errorId"`
 	ErrorCode        string `json:"errorCode"`

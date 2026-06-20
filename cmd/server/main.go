@@ -101,6 +101,8 @@ func main() {
 	monLogs := storage.NewMonitorLogs(db)
 
 	channelSvc := channel.NewService(channels, authSessions, captchas, rates, monLogs, cipher)
+	channelSvc.UpdateProxyConfig(cfg.Proxy)
+	channelSvc.UpdateUpstreamConfig(cfg.Upstream)
 	dispatcher := notify.NewDispatcher(notifies, cipher, log, notify.Policy{
 		NotificationPrefix:                       cfg.App.NotificationPrefix,
 		BatchRateChanges:                         cfg.Notifications.BatchRateChanges,
@@ -113,12 +115,13 @@ func main() {
 		SubscriptionAlertCooldown:                time.Duration(cfg.Notifications.SubscriptionAlertCooldownMinutes) * time.Minute,
 		SendMaxAttempts:                          cfg.Notifications.SendMaxAttempts,
 	})
+	dispatcher.UpdateProxyConfig(cfg.Proxy)
 	monitorSvc := monitor.NewService(channels, announcements, rates, monLogs, channelSvc, dispatcher, log)
 
-	schedulerFactory := func(scfg config.SchedulerConfig) *scheduler.Scheduler {
-		return scheduler.New(scfg, monitorSvc, monLogs, rates, notifies, announcements, captchas, cipher, log)
+	schedulerFactory := func(scfg config.SchedulerConfig, pcfg config.ProxyConfig) *scheduler.Scheduler {
+		return scheduler.New(scfg, monitorSvc, monLogs, rates, notifies, announcements, captchas, cipher, pcfg, log)
 	}
-	sch := schedulerFactory(cfg.Scheduler)
+	sch := schedulerFactory(cfg.Scheduler, cfg.Proxy)
 	if err := sch.Start(); err != nil {
 		log.Error("start scheduler failed", "err", err)
 		os.Exit(1)
@@ -130,8 +133,11 @@ func main() {
 		cfg.Security.AppSecret,
 		log,
 		dispatcher,
+		channelSvc,
 		authSvc,
 		sch,
+		cfg.Proxy,
+		cfg.Upstream,
 		schedulerFactory,
 	)
 

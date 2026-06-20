@@ -66,6 +66,7 @@ interface FormState {
   turnstile_enabled: boolean
   ignore_announcements: boolean
   subscription_enabled: boolean
+  proxy_enabled: boolean
   captcha_config_id: string // "" 表示不绑定
 }
 
@@ -85,6 +86,7 @@ function initialState(c?: Channel | null): FormState {
     turnstile_enabled: c?.turnstile_enabled ?? false,
     ignore_announcements: c?.ignore_announcements ?? false,
     subscription_enabled: c?.subscription_enabled ?? false,
+    proxy_enabled: c?.proxy_enabled ?? false,
     captcha_config_id: c?.captcha_config_id != null ? String(c.captcha_config_id) : "",
   }
 }
@@ -187,6 +189,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
           turnstile_enabled: !isTokenMode && form.turnstile_enabled,
           ignore_announcements: form.ignore_announcements,
           subscription_enabled: supportsSubscription && form.subscription_enabled,
+          proxy_enabled: form.proxy_enabled,
           captcha_config_id: captchaConfigID,
         }
         if (!isTokenMode && form.password) body.password = form.password
@@ -211,6 +214,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
             turnstile_enabled: !isTokenMode && form.turnstile_enabled,
             ignore_announcements: form.ignore_announcements,
             subscription_enabled: supportsSubscription && form.subscription_enabled,
+            proxy_enabled: form.proxy_enabled,
             captcha_config_id: captchaConfigID,
           }),
         })
@@ -479,6 +483,18 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
               />
             </div>
           ) : null}
+
+          <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+            <div>
+              <p className="text-sm font-medium">启用代理 IP</p>
+              <p className="text-xs text-muted-foreground">全局代理启用后，该渠道上游请求走系统代理配置</p>
+            </div>
+            <Switch
+              checked={form.proxy_enabled}
+              onCheckedChange={(v) => setForm({ ...form, proxy_enabled: v })}
+              disabled={submitting}
+            />
+          </div>
 
           {/* Turnstile / 打码：token 模式下整段不展示 */}
           {!isTokenMode ? (

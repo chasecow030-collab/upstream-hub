@@ -7,13 +7,14 @@ import (
 	"time"
 
 	"github.com/bejix/upstream-hub/backend/auth"
+	"github.com/bejix/upstream-hub/backend/channel"
 	"github.com/bejix/upstream-hub/backend/config"
 	"github.com/bejix/upstream-hub/backend/notify"
 	"github.com/bejix/upstream-hub/backend/scheduler"
 	"github.com/gin-gonic/gin"
 )
 
-type SchedulerFactory func(config.SchedulerConfig) *scheduler.Scheduler
+type SchedulerFactory func(config.SchedulerConfig, config.ProxyConfig) *scheduler.Scheduler
 
 type Manager struct {
 	mu               sync.RWMutex
@@ -21,9 +22,12 @@ type Manager struct {
 	securitySecret   string
 	log              *slog.Logger
 	dispatcher       *notify.Dispatcher
+	channelSvc       *channel.Service
 	schedulerFactory SchedulerFactory
 	auth             *auth.Service
 	scheduler        *scheduler.Scheduler
+	proxyConfig      config.ProxyConfig
+	upstreamConfig   config.UpstreamConfig
 }
 
 type ApplyResult struct {
@@ -36,8 +40,11 @@ func New(
 	securitySecret string,
 	log *slog.Logger,
 	dispatcher *notify.Dispatcher,
+	channelSvc *channel.Service,
 	authSvc *auth.Service,
 	schedulerSvc *scheduler.Scheduler,
+	proxyConfig config.ProxyConfig,
+	upstreamConfig config.UpstreamConfig,
 	schedulerFactory SchedulerFactory,
 ) *Manager {
 	return &Manager{
@@ -45,9 +52,12 @@ func New(
 		securitySecret:   securitySecret,
 		log:              log,
 		dispatcher:       dispatcher,
+		channelSvc:       channelSvc,
 		schedulerFactory: schedulerFactory,
 		auth:             authSvc,
 		scheduler:        schedulerSvc,
+		proxyConfig:      proxyConfig,
+		upstreamConfig:   upstreamConfig.WithDefaults(),
 	}
 }
 
@@ -61,6 +71,18 @@ func (m *Manager) CurrentAuth() *auth.Service {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.auth
+}
+
+func (m *Manager) CurrentProxy() config.ProxyConfig {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.proxyConfig
+}
+
+func (m *Manager) CurrentUpstream() config.UpstreamConfig {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.upstreamConfig
 }
 
 func (m *Manager) AuthMiddleware() gin.HandlerFunc {
@@ -92,6 +114,7 @@ func (m *Manager) ApplyFromFile() (*ApplyResult, error) {
 	path := m.configPath
 	secret := m.securitySecret
 	dispatcher := m.dispatcher
+	channelSvc := m.channelSvc
 	factory := m.schedulerFactory
 	oldScheduler := m.scheduler
 	m.mu.RUnlock()
@@ -119,9 +142,14 @@ func (m *Manager) ApplyFromFile() (*ApplyResult, error) {
 			SubscriptionAlertCooldown:                time.Duration(cfg.Notifications.SubscriptionAlertCooldownMinutes) * time.Minute,
 			SendMaxAttempts:                          cfg.Notifications.SendMaxAttempts,
 		})
+		dispatcher.UpdateProxyConfig(cfg.Proxy)
+	}
+	if channelSvc != nil {
+		channelSvc.UpdateProxyConfig(cfg.Proxy)
+		channelSvc.UpdateUpstreamConfig(cfg.Upstream)
 	}
 
-	newScheduler := factory(cfg.Scheduler)
+	newScheduler := factory(cfg.Scheduler, cfg.Proxy)
 	if err := newScheduler.Start(); err != nil {
 		return nil, err
 	}
@@ -129,6 +157,8 @@ func (m *Manager) ApplyFromFile() (*ApplyResult, error) {
 	m.mu.Lock()
 	m.auth = authSvc
 	m.scheduler = newScheduler
+	m.proxyConfig = cfg.Proxy
+	m.upstreamConfig = cfg.Upstream.WithDefaults()
 	m.mu.Unlock()
 
 	if oldScheduler != nil {
@@ -137,14 +167,14 @@ func (m *Manager) ApplyFromFile() (*ApplyResult, error) {
 
 	if m.log != nil {
 		m.log.Info("runtime config applied",
-			"sections", []string{"app", "auth", "scheduler", "notifications", "retention"},
+			"sections", []string{"app", "auth", "scheduler", "notifications", "retention", "proxy", "upstream"},
 			"config_path", path,
 		)
 	}
 
 	return &ApplyResult{
-		AppliedSections: []string{"app", "auth", "scheduler", "notifications", "retention"},
-		Message:         "app、auth、scheduler、notifications、retention 已立即生效",
+		AppliedSections: []string{"app", "auth", "scheduler", "notifications", "retention", "proxy", "upstream"},
+		Message:         "app、auth、scheduler、notifications、retention、proxy、upstream 已立即生效",
 	}, nil
 }
 

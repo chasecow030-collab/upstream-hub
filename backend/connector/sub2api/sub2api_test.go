@@ -7,9 +7,32 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bejix/upstream-hub/backend/connector"
 )
+
+func TestSetHTTPConfigAppliesUserAgentAndTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("User-Agent"); got != "custom-agent" {
+			t.Fatalf("user agent = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"code":0,"message":"","data":{}}`))
+	}))
+	defer srv.Close()
+
+	c := New()
+	c.SetHTTPConfig(connector.HTTPConfig{
+		Timeout:   45 * time.Second,
+		UserAgent: "custom-agent",
+	})
+	if c.http.GetClient().Timeout != 45*time.Second {
+		t.Fatalf("timeout = %s", c.http.GetClient().Timeout)
+	}
+	if _, err := c.getJSON(context.Background(), srv.URL, nil); err != nil {
+		t.Fatalf("getJSON: %v", err)
+	}
+}
 
 func TestGetCosts(t *testing.T) {
 	mux := http.NewServeMux()

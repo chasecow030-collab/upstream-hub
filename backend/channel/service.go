@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bejix/upstream-hub/backend/captcha"
+	"github.com/bejix/upstream-hub/backend/config"
 	"github.com/bejix/upstream-hub/backend/connector"
 	"github.com/bejix/upstream-hub/backend/crypto"
 	"github.com/bejix/upstream-hub/backend/progress"
@@ -33,6 +35,10 @@ type Service struct {
 	Rates        *storage.Rates
 	MonitorLogs  *storage.MonitorLogs
 	Cipher       *crypto.Cipher
+
+	mu          sync.RWMutex
+	proxyConfig config.ProxyConfig
+	upstream    config.UpstreamConfig
 }
 
 func NewService(
@@ -51,6 +57,63 @@ func NewService(
 		MonitorLogs:  monitorLogs,
 		Cipher:       cipher,
 	}
+}
+
+func (s *Service) UpdateProxyConfig(cfg config.ProxyConfig) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.proxyConfig = cfg
+}
+
+func (s *Service) UpdateUpstreamConfig(cfg config.UpstreamConfig) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.upstream = cfg.WithDefaults()
+}
+
+func (s *Service) proxyURL() (string, error) {
+	s.mu.RLock()
+	cfg := s.proxyConfig
+	s.mu.RUnlock()
+	return cfg.ActiveURL()
+}
+
+func (s *Service) upstreamConfig() config.UpstreamConfig {
+	s.mu.RLock()
+	cfg := s.upstream
+	s.mu.RUnlock()
+	return cfg.WithDefaults()
+}
+
+func applyProxy(conn connector.Connector, resolved *connector.Channel) {
+	if resolved == nil || strings.TrimSpace(resolved.ProxyURL) == "" {
+		return
+	}
+	if setter, ok := conn.(connector.ProxySetter); ok {
+		setter.SetProxy(resolved.ProxyURL)
+	}
+}
+
+func (s *Service) ApplyProxy(conn connector.Connector, resolved *connector.Channel) {
+	applyProxy(conn, resolved)
+}
+
+func applyHTTPConfig(conn any, cfg config.UpstreamConfig) {
+	if setter, ok := conn.(connector.HTTPConfigSetter); ok {
+		cfg = cfg.WithDefaults()
+		setter.SetHTTPConfig(connector.HTTPConfig{
+			Timeout:   time.Duration(cfg.TimeoutSeconds) * time.Second,
+			UserAgent: cfg.UserAgent,
+		})
+	}
+}
+
+func (s *Service) applyHTTPConfig(conn any) {
+	applyHTTPConfig(conn, s.upstreamConfig())
+}
+
+func (s *Service) ApplyHTTPConfig(conn any) {
+	s.applyHTTPConfig(conn)
 }
 
 // NewAPITokenCredential token 模式下 NewAPI 的凭据 JSON 结构。
@@ -83,6 +146,7 @@ type CreateInput struct {
 	TurnstileEnabled    bool
 	IgnoreAnnouncements bool
 	SubscriptionEnabled bool
+	ProxyEnabled        bool
 	CaptchaConfigID     *uint
 	BalanceThreshold    float64
 	MonitorEnabled      bool
@@ -115,6 +179,7 @@ func (s *Service) Create(in CreateInput) (*storage.Channel, error) {
 		TurnstileEnabled:    in.TurnstileEnabled && mode == storage.CredentialModePassword, // token 模式不需要打码
 		IgnoreAnnouncements: in.IgnoreAnnouncements,
 		SubscriptionEnabled: in.SubscriptionEnabled,
+		ProxyEnabled:        in.ProxyEnabled,
 		CaptchaConfigID:     in.CaptchaConfigID,
 		BalanceThreshold:    in.BalanceThreshold,
 		MonitorEnabled:      in.MonitorEnabled,
@@ -140,6 +205,7 @@ type UpdateInput struct {
 	TurnstileEnabled    *bool
 	IgnoreAnnouncements *bool
 	SubscriptionEnabled *bool
+	ProxyEnabled        *bool
 	CaptchaConfigID     *uint
 	BalanceThreshold    *float64
 	MonitorEnabled      *bool
@@ -215,6 +281,9 @@ func (s *Service) Update(id uint, in UpdateInput) (*storage.Channel, error) {
 	}
 	if in.SubscriptionEnabled != nil {
 		c.SubscriptionEnabled = *in.SubscriptionEnabled
+	}
+	if in.ProxyEnabled != nil {
+		c.ProxyEnabled = *in.ProxyEnabled
 	}
 	if in.CaptchaConfigID != nil {
 		if finalMode == storage.CredentialModePassword {
@@ -315,6 +384,13 @@ func (s *Service) Resolve(ctx context.Context, c *storage.Channel) (*connector.C
 		Username:         c.Username,
 		TurnstileEnabled: c.TurnstileEnabled,
 	}
+	if c.ProxyEnabled {
+		proxyURL, err := s.proxyURL()
+		if err != nil {
+			return nil, err
+		}
+		resolved.ProxyURL = proxyURL
+	}
 	if c.CredentialMode == storage.CredentialModeToken {
 		// token 模式：raw 是 JSON，Password 留空避免被 connector 误用
 		resolved.Password = ""
@@ -399,7 +475,15 @@ func (s *Service) solveCaptcha(ctx context.Context, captchaID uint, siteKey, pag
 	if err != nil {
 		return "", err
 	}
-	provider, err := captcha.Build(cfg, apiKey)
+	proxyURL := ""
+	if cfg.ProxyEnabled {
+		var proxyErr error
+		proxyURL, proxyErr = s.proxyURL()
+		if proxyErr != nil {
+			return "", proxyErr
+		}
+	}
+	provider, err := captcha.BuildWithProxy(cfg, apiKey, proxyURL)
 	if err != nil {
 		return "", err
 	}
@@ -561,6 +645,8 @@ func (s *Service) TestLogin(ctx context.Context, channelID uint) error {
 	if err != nil {
 		return err
 	}
+	s.applyHTTPConfig(conn)
+	applyProxy(conn, resolved)
 	if c.CredentialMode == storage.CredentialModeToken {
 		_, err = s.EnsureSession(ctx, c, resolved, conn)
 		return err
@@ -587,6 +673,8 @@ func (s *Service) RedeemCode(ctx context.Context, channelID uint, code string) (
 	if err != nil {
 		return nil, err
 	}
+	s.applyHTTPConfig(conn)
+	applyProxy(conn, resolved)
 	session, err := s.EnsureSession(ctx, c, resolved, conn)
 	if err != nil {
 		return nil, err
@@ -646,6 +734,8 @@ func (s *Service) GetRechargeInfo(ctx context.Context, channelID uint) (*connect
 	if err != nil {
 		return nil, err
 	}
+	s.applyHTTPConfig(conn)
+	applyProxy(conn, resolved)
 	session, err := s.EnsureSession(ctx, c, resolved, conn)
 	if err != nil {
 		return nil, err
@@ -671,6 +761,8 @@ func (s *Service) CreateRecharge(ctx context.Context, channelID uint, req connec
 	if err != nil {
 		return nil, err
 	}
+	s.applyHTTPConfig(conn)
+	applyProxy(conn, resolved)
 	session, err := s.EnsureSession(ctx, c, resolved, conn)
 	if err != nil {
 		return nil, err
@@ -829,6 +921,8 @@ func (s *Service) prepareConnectorCall(ctx context.Context, channelID uint) (*st
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
+	s.applyHTTPConfig(conn)
+	applyProxy(conn, resolved)
 	session, err := s.EnsureSession(ctx, c, resolved, conn)
 	if err != nil {
 		return nil, nil, nil, nil, err

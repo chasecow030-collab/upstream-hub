@@ -42,6 +42,12 @@ func newDingTalk(raw string) (*dingTalk, error) {
 
 func (d *dingTalk) Type() storage.NotificationChannelType { return storage.NotifyDingTalk }
 
+func (d *dingTalk) SetProxy(proxyURL string) {
+	if proxyURL != "" {
+		d.http.SetProxy(proxyURL)
+	}
+}
+
 func (d *dingTalk) Send(ctx context.Context, msg Message) error {
 	endpoint := d.cfg.WebhookURL
 	if d.cfg.Secret != "" {

@@ -33,6 +33,7 @@ type Channel struct {
 	Username         string
 	Password         string
 	TurnstileEnabled bool
+	ProxyURL         string
 	// TurnstileToken 由调用方在 Login 前预先求解打码后填入；为空则直接发起登录。
 	TurnstileToken string
 }
@@ -316,6 +317,19 @@ type Connector interface {
 	UpdateAPIKey(ctx context.Context, channel *Channel, session *AuthSession, id int64, req APIKeyUpdateRequest) (*APIKey, error)
 	DeleteAPIKey(ctx context.Context, channel *Channel, session *AuthSession, id int64) error
 	RevealAPIKey(ctx context.Context, channel *Channel, session *AuthSession, id int64) (string, error)
+}
+
+type ProxySetter interface {
+	SetProxy(proxyURL string)
+}
+
+type HTTPConfig struct {
+	Timeout   time.Duration
+	UserAgent string
+}
+
+type HTTPConfigSetter interface {
+	SetHTTPConfig(cfg HTTPConfig)
 }
 
 // Factory 构造一个全新的 Connector 实例。

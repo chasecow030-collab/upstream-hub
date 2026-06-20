@@ -40,6 +40,12 @@ func newWebhook(raw string) (*webhook, error) {
 
 func (w *webhook) Type() storage.NotificationChannelType { return storage.NotifyWebhook }
 
+func (w *webhook) SetProxy(proxyURL string) {
+	if proxyURL != "" {
+		w.http.SetProxy(proxyURL)
+	}
+}
+
 func (w *webhook) Send(ctx context.Context, msg Message) error {
 	req := w.http.R().
 		SetContext(ctx).

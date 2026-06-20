@@ -115,6 +115,9 @@ func Open(cfg DBConfig) (*gorm.DB, error) {
 
 // AutoMigrate 启动时自动同步表结构。
 func AutoMigrate(db *gorm.DB) error {
+	if err := dropDeletedAtColumns(db); err != nil {
+		return err
+	}
 	return db.AutoMigrate(
 		&Channel{},
 		&AuthSession{},
@@ -129,4 +132,62 @@ func AutoMigrate(db *gorm.DB) error {
 		&NotificationCooldown{},
 		&MonitorLog{},
 	)
+}
+
+func dropDeletedAtColumns(db *gorm.DB) error {
+	targets := []struct {
+		table string
+		model any
+	}{
+		{table: "channels", model: &Channel{}},
+		{table: "captcha_configs", model: &CaptchaConfig{}},
+		{table: "notification_channels", model: &NotificationChannel{}},
+	}
+
+	for _, target := range targets {
+		if !db.Migrator().HasTable(target.model) {
+			continue
+		}
+		hasColumn, err := tableHasColumn(db, target.table, "deleted_at")
+		if err != nil {
+			return fmt.Errorf("inspect %s.deleted_at: %w", target.table, err)
+		}
+		if !hasColumn {
+			continue
+		}
+		if err := db.Exec("DELETE FROM " + target.table + " WHERE deleted_at IS NOT NULL").Error; err != nil {
+			return fmt.Errorf("delete soft-deleted rows from %s: %w", target.table, err)
+		}
+		if db.Migrator().HasIndex(target.model, "idx_"+target.table+"_deleted_at") {
+			if err := db.Migrator().DropIndex(target.model, "idx_"+target.table+"_deleted_at"); err != nil {
+				return fmt.Errorf("drop %s deleted_at index: %w", target.table, err)
+			}
+		}
+		if err := db.Migrator().DropColumn(target.model, "deleted_at"); err != nil {
+			return fmt.Errorf("drop %s.deleted_at: %w", target.table, err)
+		}
+		hasColumn, err = tableHasColumn(db, target.table, "deleted_at")
+		if err != nil {
+			return fmt.Errorf("inspect %s.deleted_at after drop: %w", target.table, err)
+		}
+		if hasColumn && db.Dialector.Name() == "sqlite" {
+			if err := db.Exec("ALTER TABLE " + target.table + " DROP COLUMN deleted_at").Error; err != nil {
+				return fmt.Errorf("drop sqlite %s.deleted_at: %w", target.table, err)
+			}
+		}
+	}
+	return nil
+}
+
+func tableHasColumn(db *gorm.DB, table, column string) (bool, error) {
+	columns, err := db.Migrator().ColumnTypes(table)
+	if err != nil {
+		return false, err
+	}
+	for _, c := range columns {
+		if strings.EqualFold(c.Name(), column) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

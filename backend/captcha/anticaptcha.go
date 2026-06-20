@@ -42,6 +42,12 @@ func newAntiCaptcha(c Config) *antiCaptcha {
 	}
 }
 
+func (p *antiCaptcha) SetProxy(proxyURL string) {
+	if proxyURL != "" {
+		p.http.SetProxy(proxyURL)
+	}
+}
+
 type antiCaptchaCreateResp struct {
 	ErrorID          int    `json:"errorId"`
 	ErrorCode        string `json:"errorCode"`

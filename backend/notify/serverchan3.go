@@ -44,6 +44,12 @@ func newServerChan3(raw string) (*serverChan3, error) {
 
 func (s *serverChan3) Type() storage.NotificationChannelType { return storage.NotifyServerChan3 }
 
+func (s *serverChan3) SetProxy(proxyURL string) {
+	if proxyURL != "" {
+		s.http.SetProxy(proxyURL)
+	}
+}
+
 func (s *serverChan3) Send(ctx context.Context, msg Message) error {
 	endpoint := fmt.Sprintf("https://%s.push.ft07.com/send/%s.send", s.cfg.UID, url.PathEscape(s.cfg.SendKey))
 	resp, err := s.http.R().

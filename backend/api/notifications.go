@@ -97,6 +97,7 @@ type notifyChannelInput struct {
 	Config        string                          `json:"config"` // JSON string；编辑时可留空保留原值
 	Subscriptions string                          `json:"subscriptions"`
 	Enabled       bool                            `json:"enabled"`
+	ProxyEnabled  bool                            `json:"proxy_enabled"`
 }
 
 // normalizeSubscriptions 把输入的订阅 JSON 字符串规整为 "[]" 或合法 JSON 数组。
@@ -142,6 +143,7 @@ func createNotifyChannel(c *gin.Context, d *Deps) {
 		ConfigCipher:  cipherCfg,
 		Subscriptions: subs,
 		Enabled:       in.Enabled,
+		ProxyEnabled:  in.ProxyEnabled,
 	}
 	if err := d.Notifies.CreateChannel(ch); err != nil {
 		fail(c, http.StatusInternalServerError, err)
@@ -174,6 +176,7 @@ func updateNotifyChannel(c *gin.Context, d *Deps) {
 	ch.Name = in.Name
 	ch.Type = in.Type
 	ch.Enabled = in.Enabled
+	ch.ProxyEnabled = in.ProxyEnabled
 	ch.Subscriptions = subs
 	if in.Config != "" {
 		cipherCfg, err := d.Cipher.Encrypt(in.Config)

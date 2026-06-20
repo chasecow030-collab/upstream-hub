@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/bejix/upstream-hub/backend/captcha"
+	"github.com/bejix/upstream-hub/backend/config"
 	"github.com/bejix/upstream-hub/backend/storage"
 	"github.com/gin-gonic/gin"
 )
@@ -36,12 +37,13 @@ func registerCaptchas(g *gin.RouterGroup, d *Deps) {
 }
 
 type captchaInput struct {
-	Name     string                      `json:"name" binding:"required"`
-	Type     storage.CaptchaProviderType `json:"type" binding:"required"`
-	APIKey   string                      `json:"api_key"`
-	Endpoint string                      `json:"endpoint"`
-	Extra    string                      `json:"extra"`
-	Enabled  bool                        `json:"enabled"`
+	Name         string                      `json:"name" binding:"required"`
+	Type         storage.CaptchaProviderType `json:"type" binding:"required"`
+	APIKey       string                      `json:"api_key"`
+	Endpoint     string                      `json:"endpoint"`
+	Extra        string                      `json:"extra"`
+	Enabled      bool                        `json:"enabled"`
+	ProxyEnabled bool                        `json:"proxy_enabled"`
 }
 
 func createCaptcha(c *gin.Context, d *Deps) {
@@ -62,6 +64,7 @@ func createCaptcha(c *gin.Context, d *Deps) {
 		Endpoint:     in.Endpoint,
 		Extra:        in.Extra,
 		Enabled:      in.Enabled,
+		ProxyEnabled: in.ProxyEnabled,
 	}
 	if err := d.Captchas.Create(cfg); err != nil {
 		fail(c, http.StatusInternalServerError, err)
@@ -81,7 +84,11 @@ func refreshCaptchaBalance(c *gin.Context, d *Deps) {
 		fail(c, http.StatusNotFound, err)
 		return
 	}
-	updated, err := captcha.RefreshBalance(c.Request.Context(), d.Captchas, d.Cipher, cfg)
+	proxyCfg := config.ProxyConfig{}
+	if d.Runtime != nil {
+		proxyCfg = d.Runtime.CurrentProxy()
+	}
+	updated, err := captcha.RefreshBalanceWithProxy(c.Request.Context(), d.Captchas, d.Cipher, cfg, proxyCfg)
 	if err != nil {
 		fail(c, http.StatusBadGateway, err)
 		return
@@ -110,6 +117,7 @@ func updateCaptcha(c *gin.Context, d *Deps) {
 	cfg.Endpoint = in.Endpoint
 	cfg.Extra = in.Extra
 	cfg.Enabled = in.Enabled
+	cfg.ProxyEnabled = in.ProxyEnabled
 	if in.APIKey != "" {
 		key, err := d.Cipher.Encrypt(in.APIKey)
 		if err != nil {

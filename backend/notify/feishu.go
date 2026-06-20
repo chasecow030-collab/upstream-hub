@@ -41,6 +41,12 @@ func newFeishu(raw string) (*feishu, error) {
 
 func (f *feishu) Type() storage.NotificationChannelType { return storage.NotifyFeishu }
 
+func (f *feishu) SetProxy(proxyURL string) {
+	if proxyURL != "" {
+		f.http.SetProxy(proxyURL)
+	}
+}
+
 func (f *feishu) Send(ctx context.Context, msg Message) error {
 	body := map[string]any{
 		"msg_type": "text",

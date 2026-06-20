@@ -33,6 +33,10 @@ type Notifier interface {
 	Type() storage.NotificationChannelType
 }
 
+type ProxySetter interface {
+	SetProxy(proxyURL string)
+}
+
 // Factory 用解密后的 JSON 配置构造一个 Notifier。
 type Factory func(rawConfig string) (Notifier, error)
 

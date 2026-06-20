@@ -41,6 +41,12 @@ func newYesCaptcha(c Config) *yesCaptcha {
 	}
 }
 
+func (p *yesCaptcha) SetProxy(proxyURL string) {
+	if proxyURL != "" {
+		p.http.SetProxy(proxyURL)
+	}
+}
+
 type yesCaptchaCreateResp struct {
 	ErrorID          int    `json:"errorId"`
 	ErrorCode        string `json:"errorCode"`

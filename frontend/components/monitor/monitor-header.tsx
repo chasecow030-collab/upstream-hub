@@ -10,9 +10,12 @@ import {
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/lib/auth-context"
+import { apiFetch } from "@/lib/api"
 import { useTriggerRefresh } from "@/lib/refresh-context"
 import { useAppVersion, useChannels } from "@/lib/queries"
+import type { AppVersion } from "@/lib/api-types"
 import { relativeTime } from "@/lib/format"
+import { toast } from "sonner"
 
 export function MonitorHeader() {
   const navigate = useNavigate()
@@ -23,6 +26,7 @@ export function MonitorHeader() {
   const appVersion = useAppVersion()
   const [mounted, setMounted] = useState(false)
   const [syncing, setSyncing] = useState(false)
+  const [checkingVersion, setCheckingVersion] = useState(false)
 
   const appTitle = appVersion.data?.title?.trim() || "Upstream-hub"
   const version = appVersion.data?.version?.trim()
@@ -61,6 +65,26 @@ export function MonitorHeader() {
     setTimeout(() => setSyncing(false), 800)
   }
 
+  async function handleCheckVersion() {
+    setCheckingVersion(true)
+    try {
+      const result = await apiFetch<AppVersion>("/version?force=1")
+      appVersion.setData(result)
+      if (result.update_error) {
+        toast.error(result.update_error)
+      } else if (result.update_available && result.latest_version) {
+        window.alert(`发现新版本 ${result.latest_version}`)
+        toast.warning(`发现新版本 ${result.latest_version}`)
+      } else {
+        toast.success("当前已是最新版本")
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "检测更新失败")
+    } finally {
+      setCheckingVersion(false)
+    }
+  }
+
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-sm">
       <div className="mx-auto flex h-14 max-w-360 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-5">
@@ -73,13 +97,21 @@ export function MonitorHeader() {
             <h1 className="truncate text-base font-semibold tracking-tight text-foreground">{appTitle}</h1>
             {version ? (
               <p className="truncate text-[11px] leading-3 text-muted-foreground">
-                {version}
+                <button
+                  type="button"
+                  className="font-medium underline-offset-2 hover:text-foreground hover:underline"
+                  onClick={handleCheckVersion}
+                  disabled={checkingVersion}
+                  title="点击检测更新"
+                >
+                  {checkingVersion ? "检测中..." : `v${version}`}
+                </button>
                 {updateAvailable ? (
                   <a
                     href={updateURL || "https://github.com/bejix/upstream-hub"}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="ml-2 font-medium text-foreground underline-offset-2 hover:underline"
+                    className="ml-2 font-medium text-emerald-600 underline-offset-2 hover:text-emerald-700 hover:underline"
                   >
                     有新版本 {latestVersion}
                   </a>
@@ -153,29 +185,6 @@ export function MonitorHeader() {
             </TooltipTrigger>
             <TooltipContent side="bottom" className="text-xs">
               {"主页"}
-            </TooltipContent>
-          </Tooltip>
-
-          <Tooltip delayDuration={200}>
-            <TooltipTrigger asChild>
-              <Button
-                variant={updateAvailable ? "default" : "outline"}
-                size="icon"
-                onClick={() => appVersion.refetch()}
-                disabled={appVersion.loading}
-                className={cn(
-                  "size-8",
-                  updateAvailable
-                    ? "bg-foreground text-background hover:bg-foreground/90"
-                    : "border-border bg-background text-foreground hover:bg-muted",
-                )}
-                aria-label="检测更新"
-              >
-                <Upload className={cn("size-3.5", appVersion.loading && "animate-pulse")} />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="text-xs">
-              {updateAvailable ? `发现新版本 ${latestVersion}，点击提示可打开仓库` : "检测更新"}
             </TooltipContent>
           </Tooltip>
 
