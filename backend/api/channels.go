@@ -732,17 +732,17 @@ func syncChannel(c *gin.Context, d *Deps) {
 		total:       1,
 	})
 
-	// 串行执行：先余额，再倍率。任一步失败仍尝试下一个，但用 done 表示整体状态。
+	// 串行执行：先余额，再订阅告警，再倍率。任一步失败仍尝试下一个，但用 done 表示整体状态。
 	balErr := d.Monitor.RefreshBalance(ctx, ch)
+	var subErr error
+	if balErr == nil {
+		subErr = d.Monitor.CheckSubscriptionUsageAlerts(ctx, ch)
+	}
 	rateErr := d.Monitor.RefreshRates(ctx, ch)
 
 	switch {
-	case balErr != nil && rateErr != nil:
-		progress.Fail(ctx, progress.StageError, balErr.Error()+" | "+rateErr.Error())
-	case balErr != nil:
-		progress.Fail(ctx, progress.StageError, balErr.Error())
-	case rateErr != nil:
-		progress.Fail(ctx, progress.StageError, rateErr.Error())
+	case balErr != nil || subErr != nil || rateErr != nil:
+		progress.Fail(ctx, progress.StageError, joinErrorMessages(balErr, subErr, rateErr))
 	default:
 		progress.OK(ctx, progress.StageDone, "同步完成")
 	}
@@ -789,6 +789,15 @@ func syncAllChannels(c *gin.Context, d *Deps) {
 			})
 			continue
 		}
+		if err := d.Monitor.CheckSubscriptionUsageAlerts(ctx, &ch); err != nil {
+			failedCount++
+			scoped.Emit(progress.Event{
+				Stage:   progress.StageError,
+				Message: fmt.Sprintf("订阅检查失败：%v", err),
+				Time:    time.Now(),
+			})
+			continue
+		}
 
 		successCount++
 		scoped.Emit(progress.Event{
@@ -808,4 +817,14 @@ func syncAllChannels(c *gin.Context, d *Deps) {
 		Message: summary,
 		Time:    time.Now(),
 	})
+}
+
+func joinErrorMessages(errs ...error) string {
+	parts := make([]string, 0, len(errs))
+	for _, err := range errs {
+		if err != nil {
+			parts = append(parts, err.Error())
+		}
+	}
+	return strings.Join(parts, " | ")
 }

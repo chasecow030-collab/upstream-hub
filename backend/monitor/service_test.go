@@ -375,6 +375,116 @@ func TestRefreshRatesEmitsRateAddedAndRemoved(t *testing.T) {
 	}
 }
 
+func TestRefreshRatesAfterChannelReuseDoesNotEmitOldStructureChange(t *testing.T) {
+	db := openTestDB(t)
+	channels := storage.NewChannels(db)
+	authSessions := storage.NewAuthSessions(db)
+	captchas := storage.NewCaptchas(db)
+	announcements := storage.NewUpstreamAnnouncements(db)
+	rates := storage.NewRates(db)
+	monitorLogs := storage.NewMonitorLogs(db)
+	notifies := storage.NewNotifications(db)
+	cipher, err := crypto.NewCipher("secret")
+	if err != nil {
+		t.Fatalf("cipher: %v", err)
+	}
+
+	var webhookHits atomic.Int32
+	webhookSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		webhookHits.Add(1)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer webhookSrv.Close()
+
+	if err := notifies.CreateChannel(&storage.NotificationChannel{
+		Name:         "webhook",
+		Type:         storage.NotifyWebhook,
+		ConfigCipher: mustEncrypt(t, cipher, `{"url":"`+webhookSrv.URL+`"}`),
+	}); err != nil {
+		t.Fatalf("create notify channel: %v", err)
+	}
+
+	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/auth/me":
+			_, _ = w.Write([]byte(`{"code":0,"message":"success","data":{"balance":50}}`))
+		case "/api/v1/groups/available":
+			_, _ = w.Write([]byte(`{"code":0,"message":"success","data":[
+				{"id":1,"name":"new","description":"n","rate_multiplier":1.0}
+			]}`))
+		case "/api/v1/groups/rates":
+			_, _ = w.Write([]byte(`{"code":0,"message":"success","data":{}}`))
+		case "/api/v1/announcements":
+			_, _ = w.Write([]byte(`{"code":0,"message":"success","data":[]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer apiSrv.Close()
+
+	old := &storage.Channel{
+		ID:             1,
+		Name:           "old",
+		Type:           storage.ChannelTypeSub2API,
+		SiteURL:        apiSrv.URL,
+		Username:       "u",
+		PasswordCipher: mustEncrypt(t, cipher, `{"access_token":"token"}`),
+		CredentialMode: storage.CredentialModeToken,
+		MonitorEnabled: true,
+	}
+	if err := channels.Create(old); err != nil {
+		t.Fatalf("create old channel: %v", err)
+	}
+	if _, err := rates.Upsert(&storage.RateSnapshot{
+		ChannelID:  old.ID,
+		ModelName:  "old",
+		Ratio:      1,
+		LastSeenAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("upsert old snapshot: %v", err)
+	}
+	if err := channels.Delete(old.ID); err != nil {
+		t.Fatalf("delete old channel: %v", err)
+	}
+
+	ch := &storage.Channel{
+		ID:             old.ID,
+		Name:           "new",
+		Type:           storage.ChannelTypeSub2API,
+		SiteURL:        apiSrv.URL,
+		Username:       "u",
+		PasswordCipher: mustEncrypt(t, cipher, `{"access_token":"token"}`),
+		CredentialMode: storage.CredentialModeToken,
+		MonitorEnabled: true,
+	}
+	if err := channels.Create(ch); err != nil {
+		t.Fatalf("create new channel: %v", err)
+	}
+
+	channelSvc := channel.NewService(channels, authSessions, captchas, rates, monitorLogs, cipher)
+	dispatcher := notify.NewDispatcher(notifies, cipher, slog.New(slog.NewTextHandler(io.Discard, nil)), notify.Policy{
+		BatchRateChanges: true,
+		SendMaxAttempts:  1,
+	})
+	svc := NewService(channels, announcements, rates, monitorLogs, channelSvc, dispatcher, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	if err := svc.RefreshRates(context.Background(), ch); err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	logs, err := notifies.ListLogs(10)
+	if err != nil {
+		t.Fatalf("list logs: %v", err)
+	}
+	for _, log := range logs {
+		if log.Event == storage.EventRateStructureChanged {
+			t.Fatalf("unexpected structure change log: %#v", log)
+		}
+	}
+	if got := webhookHits.Load(); got != 0 {
+		t.Fatalf("webhook hits = %d, want 0", got)
+	}
+}
+
 func TestRateEventSubscriptionFiltersGroups(t *testing.T) {
 	db := openTestDB(t)
 	channels := storage.NewChannels(db)

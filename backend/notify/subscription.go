@@ -7,11 +7,11 @@ import (
 	"github.com/bejix/upstream-hub/backend/storage"
 )
 
-// SubscriptionMode 订阅维度。
+// SubscriptionMode 倍率分组过滤维度。
 //
-//   - all    订阅该上游的所有事件、所有分组倍率
+//   - all    订阅该上游命中事件的所有分组倍率
 //   - groups 仅订阅该上游 + 指定分组（model_name）的倍率相关事件；
-//     非 rate_changed 事件仍命中（按上游过滤生效，分组过滤仅对倍率事件起作用）
+//     非倍率事件仍命中（分组过滤仅对倍率事件起作用）
 type SubscriptionMode string
 
 const (
@@ -21,9 +21,10 @@ const (
 
 // Subscription 通知渠道对单个上游的订阅规则。
 type Subscription struct {
-	ChannelID uint             `json:"channel_id"`
-	Mode      SubscriptionMode `json:"mode"`
-	Groups    []string         `json:"groups,omitempty"`
+	ChannelID uint                        `json:"channel_id"`
+	Mode      SubscriptionMode            `json:"mode"`
+	Groups    []string                    `json:"groups,omitempty"`
+	Events    []storage.NotificationEvent `json:"events,omitempty"`
 }
 
 // ParseSubscriptions 容错解析 JSON 数组；空串或解析失败均返回 nil（视为"订阅一切"）。
@@ -41,10 +42,14 @@ func ParseSubscriptions(raw string) ([]Subscription, error) {
 
 // Matches 判断这条订阅是否覆盖当前消息：
 //   - 上游 ID 必须一致
+//   - Events 为空表示全部事件；非空时消息事件必须在 Events 中
 //   - 倍率相关事件 + mode=groups 时，model_name 必须在 Groups 中
 //   - 其它情况只要上游匹配即放行
 func (s Subscription) Matches(msg Message) bool {
 	if msg.ChannelID == 0 || msg.ChannelID != s.ChannelID {
+		return false
+	}
+	if !s.matchesEvent(msg.Event) {
 		return false
 	}
 	if !isRateEvent(msg.Event) || s.Mode != SubscriptionModeGroups {
@@ -52,6 +57,18 @@ func (s Subscription) Matches(msg Message) bool {
 	}
 	for _, g := range s.Groups {
 		if g == msg.ModelName {
+			return true
+		}
+	}
+	return false
+}
+
+func (s Subscription) matchesEvent(event storage.NotificationEvent) bool {
+	if len(s.Events) == 0 {
+		return true
+	}
+	for _, e := range s.Events {
+		if e == event {
 			return true
 		}
 	}

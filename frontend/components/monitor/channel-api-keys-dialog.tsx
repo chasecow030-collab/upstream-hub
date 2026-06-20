@@ -827,9 +827,13 @@ function NewAPIFields({
             disabled={disabled || groupsLoading}
           >
             <SelectTrigger className="w-full">
-              <SelectValue placeholder={groupsLoading ? "加载中…" : "选择分组"} />
+              {selectedGroup ? (
+                <SelectValue>{selectedGroup.name} · {selectedGroup.ratio.toFixed(2)}</SelectValue>
+              ) : (
+                <SelectValue placeholder={groupsLoading ? "加载中…" : "选择分组"} />
+              )}
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="max-h-64">
               {groups.map((group) => (
                 <SelectItem key={group.name} value={group.name}>
                   <span className="flex flex-col items-start">
@@ -895,9 +899,13 @@ function Sub2APIFields({
             disabled={disabled || groupsLoading}
           >
             <SelectTrigger className="w-full">
-              <SelectValue placeholder={groupsLoading ? "加载中…" : "选择分组"} />
+              {selectedGroup ? (
+                <SelectValue>{selectedGroup.name} · {selectedGroup.ratio.toFixed(2)}</SelectValue>
+              ) : (
+                <SelectValue placeholder={groupsLoading ? "加载中…" : "选择分组"} />
+              )}
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="max-h-64">
               {groups
                 .filter((group) => group.id != null)
                 .map((group) => (

@@ -215,6 +215,7 @@ const stageLabel: Record<ProgressEvent["stage"], string> = {
   login: "登录",
   balance: "余额",
   cost: "消费",
+  subscription: "订阅",
   rates: "倍率",
   done: "完成",
   error: "失败",
@@ -226,7 +227,8 @@ const stageOrder: Record<ProgressEvent["stage"], number> = {
   login: 3,
   balance: 4,
   cost: 5,
-  rates: 6,
+  subscription: 6,
+  rates: 7,
   done: 9,
   error: 9,
 }
@@ -623,7 +625,7 @@ export function ChannelCards() {
                     <ChannelSubscriptionUsageMetricTiles channel={c} />
                     {c.last_error ? (
                       <div className="col-span-3 rounded-md border border-border bg-muted/20 px-2.5 py-2">
-                        <p className="truncate text-[11px] text-danger" title={c.last_error}>
+                        <p className="max-h-16 overflow-y-auto whitespace-pre-wrap break-words pr-1 text-[11px] leading-4 text-danger" title={c.last_error}>
                           {c.last_error}
                         </p>
                       </div>

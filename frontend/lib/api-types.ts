@@ -127,6 +127,7 @@ export interface NotificationSubscription {
   channel_id: number
   mode: "all" | "groups"
   groups?: string[]
+  events?: NotificationEvent[]
 }
 
 export interface NotificationChannel {

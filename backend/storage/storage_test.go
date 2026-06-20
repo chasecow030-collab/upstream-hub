@@ -686,6 +686,82 @@ func TestHardDeleteAllowsReusingNames(t *testing.T) {
 	}
 }
 
+func TestDeleteChannelCleansScopedState(t *testing.T) {
+	db := openTestDB(t)
+
+	channels := NewChannels(db)
+	ch := &Channel{
+		Name:           "demo",
+		Type:           ChannelTypeSub2API,
+		SiteURL:        "https://example.com",
+		Username:       "u",
+		PasswordCipher: "x",
+		MonitorEnabled: true,
+	}
+	if err := channels.Create(ch); err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+
+	now := time.Now()
+	if err := db.Create(&AuthSession{ChannelID: ch.ID}).Error; err != nil {
+		t.Fatalf("create auth session: %v", err)
+	}
+	if err := db.Create(&RateSnapshot{ChannelID: ch.ID, ModelName: "old", Ratio: 1, LastSeenAt: now}).Error; err != nil {
+		t.Fatalf("create rate snapshot: %v", err)
+	}
+	if err := db.Create(&RateChangeLog{ChannelID: ch.ID, ModelName: "old", NewRatio: 1, ChangedAt: now}).Error; err != nil {
+		t.Fatalf("create rate change: %v", err)
+	}
+	if err := db.Create(&BalanceSnapshot{ChannelID: ch.ID, Balance: 1, SampledAt: now}).Error; err != nil {
+		t.Fatalf("create balance snapshot: %v", err)
+	}
+	if err := db.Create(&CostSnapshot{ChannelID: ch.ID, TodayCost: 1, SampledAt: now}).Error; err != nil {
+		t.Fatalf("create cost snapshot: %v", err)
+	}
+	if err := db.Create(&MonitorLog{ChannelID: ch.ID, Job: MonitorJobBalance, Success: true, StartedAt: now, FinishedAt: now}).Error; err != nil {
+		t.Fatalf("create monitor log: %v", err)
+	}
+	if err := db.Create(&NotificationCooldown{ChannelID: ch.ID, Event: EventBalanceLow, LastSentAt: now}).Error; err != nil {
+		t.Fatalf("create cooldown: %v", err)
+	}
+	if err := db.Create(&UpstreamAnnouncement{ChannelID: ch.ID, SourceKey: "a", Content: "kept", FirstSeenAt: now}).Error; err != nil {
+		t.Fatalf("create announcement: %v", err)
+	}
+
+	if err := channels.Delete(ch.ID); err != nil {
+		t.Fatalf("delete channel: %v", err)
+	}
+
+	for _, tt := range []struct {
+		name  string
+		model any
+	}{
+		{"auth_sessions", &AuthSession{}},
+		{"rate_snapshots", &RateSnapshot{}},
+		{"rate_change_logs", &RateChangeLog{}},
+		{"balance_snapshots", &BalanceSnapshot{}},
+		{"cost_snapshots", &CostSnapshot{}},
+		{"monitor_logs", &MonitorLog{}},
+		{"notification_cooldowns", &NotificationCooldown{}},
+	} {
+		var count int64
+		if err := db.Model(tt.model).Where("channel_id = ?", ch.ID).Count(&count).Error; err != nil {
+			t.Fatalf("count %s: %v", tt.name, err)
+		}
+		if count != 0 {
+			t.Fatalf("%s count = %d, want 0", tt.name, count)
+		}
+	}
+
+	var announcements int64
+	if err := db.Model(&UpstreamAnnouncement{}).Where("channel_id = ?", ch.ID).Count(&announcements).Error; err != nil {
+		t.Fatalf("count announcements: %v", err)
+	}
+	if announcements != 1 {
+		t.Fatalf("announcements count = %d, want 1", announcements)
+	}
+}
+
 func TestAutoMigrateDropsDeletedAtColumns(t *testing.T) {
 	db := openTestDB(t)
 

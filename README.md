@@ -261,7 +261,7 @@ IMAGE_TAG=latest
 生产环境建议锁定具体版本，例如：
 
 ```env
-IMAGE_TAG=v0.2.2
+IMAGE_TAG=v0.2.3
 ```
 
 ## MySQL 部署
@@ -565,21 +565,25 @@ Webhook 请求体示例：
 
 ## 订阅规则
 
-通知渠道可以限制只接收指定上游或指定倍率分组的事件。留空、空字符串、`null` 或 `[]` 表示接收全部事件。
+通知渠道可以限制只接收指定上游、指定事件或指定倍率分组的事件。留空、空字符串、`null` 或 `[]` 表示接收全部上游的全部事件。
 
 ```json
 [
 	{ "channel_id": 1, "mode": "all" },
-	{ "channel_id": 2, "mode": "groups", "groups": ["default", "pro"] }
+	{ "channel_id": 2, "mode": "groups", "groups": ["default", "pro"], "events": ["rate_changed"] },
+	{ "channel_id": 3, "mode": "all", "events": ["announcement", "monitor_failed"] }
 ]
 ```
 
 - `channel_id`：上游渠道 ID。
-- `mode=all`：接收该上游全部事件。
-- `mode=groups`：倍率变化只接收 `groups` 中指定的模型或分组。
+- `events`：事件类型列表。缺省、`null` 或 `[]` 表示接收该上游全部事件；非空时只接收指定事件。
+- `mode=all`：倍率类事件接收该上游所有分组。
+- `mode=groups`：倍率类事件只接收 `groups` 中指定的模型或分组。
+- 前端事件选择会把 `rate_structure_changed` / `rate_added` / `rate_removed` 合并显示为“分组变动”，把订阅余量和到期相关事件合并显示为“订阅通知”；保存时仍写入具体事件值。
 
 倍率相关事件的过滤规则：
 
+- 订阅规则会先按 `channel_id` 匹配上游，再按 `events` 匹配事件类型。
 - `rate_changed` 会按当前倍率变化的分组名匹配 `groups`。
 - `rate_structure_changed` 是同一次扫描内新增分组和删除分组合并后的结构变动通知，也会按分组名匹配 `groups`。
 - 对于 `rate_structure_changed`，每个通知渠道会先按自己的订阅规则裁剪新增/删除分组列表，再生成该通知渠道看到的合并通知；因此订阅了不同分组的通知渠道不会看到自己未订阅的分组。
@@ -589,7 +593,7 @@ Webhook 请求体示例：
 
 - 公告按 `channel_id` 匹配上游渠道。
 - 分组过滤不影响公告事件。
-- 只要订阅命中该上游，公告就会推送。
+- 只要订阅命中该上游且 `events` 为空或包含 `announcement`，公告就会推送。
 
 通知日志支持分页加载，告警动态卡片默认展示最近记录，详情弹窗可继续加载历史记录。所有通知标题统一使用 `[AI 聚合监控]` 前缀，方便在 Telegram、Webhook、邮件等外部通知工具中做过滤和归档。
 

@@ -100,7 +100,7 @@ type notifyChannelInput struct {
 	ProxyEnabled  bool                            `json:"proxy_enabled"`
 }
 
-// normalizeSubscriptions 把输入的订阅 JSON 字符串规整为 "[]" 或合法 JSON 数组。
+// normalizeSubscriptions 把输入的订阅 JSON 字符串规整为 "[]" 或合法订阅规则数组。
 // 解析失败返回错误以便 API 返回 400。
 func normalizeSubscriptions(raw string) (string, error) {
 	if raw == "" || raw == "null" {

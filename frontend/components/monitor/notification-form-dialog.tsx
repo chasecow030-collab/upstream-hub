@@ -30,6 +30,7 @@ import { useChannels, useChannelRates } from "@/lib/queries"
 import type {
   NotificationChannel,
   NotificationChannelType,
+  NotificationEvent,
   NotificationSubscription,
 } from "@/lib/api-types"
 
@@ -65,6 +66,8 @@ interface ConfigState {
 
 interface SubRow {
   channel_id: number | null
+  event_mode: "all" | "custom"
+  events: NotificationEvent[]
   mode: "all" | "groups"
   groups: string[]
 }
@@ -99,6 +102,45 @@ function emptyConfig(): ConfigState {
   }
 }
 
+const notificationEventOptions: Array<{ id: string; label: string; events: NotificationEvent[] }> = [
+  { id: "balance_low", label: "余额不足", events: ["balance_low"] },
+  { id: "rate_changed", label: "倍率变化", events: ["rate_changed"] },
+  {
+    id: "rate_group_changed",
+    label: "分组变动",
+    events: ["rate_structure_changed", "rate_added", "rate_removed"],
+  },
+  { id: "announcement", label: "上游公告", events: ["announcement"] },
+  { id: "login_failed", label: "登录失败", events: ["login_failed"] },
+  { id: "captcha_failed", label: "验证码失败", events: ["captcha_failed"] },
+  { id: "monitor_failed", label: "采集失败", events: ["monitor_failed"] },
+  {
+    id: "subscription_notice",
+    label: "订阅通知",
+    events: [
+      "subscription_daily_remaining_low",
+      "subscription_weekly_remaining_low",
+      "subscription_monthly_remaining_low",
+      "subscription_expiring",
+    ],
+  },
+]
+
+const allNotificationEvents = Array.from(
+  new Set(notificationEventOptions.flatMap((option) => option.events)),
+)
+
+const rateEventSet = new Set<NotificationEvent>([
+  "rate_changed",
+  "rate_structure_changed",
+  "rate_added",
+  "rate_removed",
+])
+
+function hasRateEvents(row: SubRow) {
+  return row.event_mode === "all" || row.events.some((event) => rateEventSet.has(event))
+}
+
 function initialState(c?: NotificationChannel | null): FormState {
   let subs: SubRow[] = []
   if (c?.subscriptions) {
@@ -106,7 +148,9 @@ function initialState(c?: NotificationChannel | null): FormState {
       const parsed = JSON.parse(c.subscriptions) as NotificationSubscription[]
       subs = parsed.map((s) => ({
         channel_id: s.channel_id,
-        mode: s.mode,
+        event_mode: s.events && s.events.length > 0 ? "custom" : "all",
+        events: s.events ?? [],
+        mode: s.mode === "groups" ? "groups" : "all",
         groups: s.groups ?? [],
       }))
     } catch {
@@ -204,7 +248,7 @@ export function NotificationFormDialog({
   function addSub() {
     setForm((f) => ({
       ...f,
-      subs: [...f.subs, { channel_id: null, mode: "all", groups: [] }],
+      subs: [...f.subs, { channel_id: null, event_mode: "all", events: [], mode: "all", groups: [] }],
     }))
   }
 
@@ -229,6 +273,9 @@ export function NotificationFormDialog({
       for (const s of form.subs) {
         if (s.channel_id == null) {
           throw new Error("订阅列表里有未选择的上游，请补全或删除")
+        }
+        if (s.event_mode === "custom" && s.events.length === 0) {
+          throw new Error("指定事件模式下至少选择一个事件")
         }
       }
 
@@ -255,11 +302,16 @@ export function NotificationFormDialog({
       }
 
       const subscriptions = JSON.stringify(
-        form.subs.map((s) => ({
-          channel_id: s.channel_id as number,
-          mode: s.mode,
-          groups: s.mode === "groups" ? s.groups : [],
-        })),
+        form.subs.map((s) => {
+          const rateEventsEnabled = hasRateEvents(s)
+          const mode = rateEventsEnabled ? s.mode : "all"
+          return {
+            channel_id: s.channel_id as number,
+            mode,
+            groups: mode === "groups" ? s.groups : [],
+            events: s.event_mode === "custom" ? s.events : [],
+          }
+        }),
       )
 
       const body: Record<string, unknown> = {
@@ -294,7 +346,7 @@ export function NotificationFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{isEdit ? "编辑通知渠道" : "新增通知渠道"}</DialogTitle>
           <DialogDescription>
@@ -404,6 +456,7 @@ export function NotificationFormDialog({
                 {form.subs.map((row, idx) => (
                   <SubRowEditor
                     key={idx}
+                    rowIndex={idx}
                     row={row}
                     channels={(channels.data ?? []).map((c) => ({ id: c.id, name: c.name }))}
                     onChange={(patch) => updateSub(idx, patch)}
@@ -688,6 +741,7 @@ function ConfigFields({ type, cfg, updateCfg, disabled, isEdit }: ConfigFieldsPr
 }
 
 interface SubRowEditorProps {
+  rowIndex: number
   row: SubRow
   channels: Array<{ id: number; name: string }>
   onChange: (patch: Partial<SubRow>) => void
@@ -695,9 +749,10 @@ interface SubRowEditorProps {
   disabled: boolean
 }
 
-function SubRowEditor({ row, channels, onChange, onRemove, disabled }: SubRowEditorProps) {
+function SubRowEditor({ rowIndex, row, channels, onChange, onRemove, disabled }: SubRowEditorProps) {
   // 只有真正展开 "指定分组" 时才拉 rates，避免每行都打一次接口
-  const enableRateFetch = row.channel_id != null && row.mode === "groups"
+  const showRateGroupFilter = hasRateEvents(row)
+  const enableRateFetch = row.channel_id != null && row.mode === "groups" && showRateGroupFilter
   const rates = useChannelRates(enableRateFetch ? row.channel_id : null)
 
   const groupNames = useMemo(() => {
@@ -705,12 +760,39 @@ function SubRowEditor({ row, channels, onChange, onRemove, disabled }: SubRowEdi
     for (const r of rates.data ?? []) set.add(r.model_name)
     return Array.from(set).sort((a, b) => a.localeCompare(b))
   }, [rates.data])
+  const selectedGroupCount = groupNames.filter((name) => row.groups.includes(name)).length
+  const allGroupsSelected = groupNames.length > 0 && selectedGroupCount === groupNames.length
+  const someGroupsSelected = selectedGroupCount > 0 && !allGroupsSelected
+  const allGroupsChecked = allGroupsSelected ? true : someGroupsSelected ? "indeterminate" : false
+  const selectedEventCount = notificationEventOptions.filter((option) =>
+    option.events.some((event) => row.events.includes(event)),
+  ).length
+  const allEventsSelected =
+    allNotificationEvents.length > 0 &&
+    allNotificationEvents.every((event) => row.events.includes(event))
+  const someEventsSelected = row.events.length > 0 && !allEventsSelected
+  const allEventsChecked = allEventsSelected ? true : someEventsSelected ? "indeterminate" : false
 
   function toggleGroup(name: string, checked: boolean) {
     const next = checked
       ? Array.from(new Set([...row.groups, name]))
       : row.groups.filter((g) => g !== name)
     onChange({ groups: next })
+  }
+
+  function eventOptionChecked(events: NotificationEvent[]) {
+    const matched = events.filter((event) => row.events.includes(event)).length
+    if (matched === events.length) return true
+    if (matched > 0) return "indeterminate"
+    return false
+  }
+
+  function toggleEventOption(events: NotificationEvent[], checked: boolean) {
+    const eventSet = new Set(events)
+    const next = checked
+      ? Array.from(new Set([...row.events, ...events]))
+      : row.events.filter((item) => !eventSet.has(item))
+    onChange({ events: next })
   }
 
   return (
@@ -745,32 +827,105 @@ function SubRowEditor({ row, channels, onChange, onRemove, disabled }: SubRowEdi
       </div>
 
       <RadioGroup
-        value={row.mode}
-        onValueChange={(v) => onChange({ mode: v as "all" | "groups", groups: [] })}
-        className="flex gap-4"
+        value={row.event_mode}
+        onValueChange={(v) => {
+          const eventMode = v as "all" | "custom"
+          onChange({ event_mode: eventMode, events: eventMode === "all" ? [] : row.events })
+        }}
+        className="flex flex-wrap gap-4"
         disabled={disabled}
       >
         <div className="flex items-center gap-1.5">
-          <RadioGroupItem value="all" id={`mode-all-${row.channel_id ?? "x"}`} />
+          <RadioGroupItem value="all" id={`event-all-${rowIndex}`} />
           <Label
-            htmlFor={`mode-all-${row.channel_id ?? "x"}`}
+            htmlFor={`event-all-${rowIndex}`}
             className="text-xs font-normal"
           >
-            全部事件 / 所有分组
+            全部事件
           </Label>
         </div>
         <div className="flex items-center gap-1.5">
-          <RadioGroupItem value="groups" id={`mode-grp-${row.channel_id ?? "x"}`} />
+          <RadioGroupItem value="custom" id={`event-custom-${rowIndex}`} />
           <Label
-            htmlFor={`mode-grp-${row.channel_id ?? "x"}`}
+            htmlFor={`event-custom-${rowIndex}`}
             className="text-xs font-normal"
           >
-            仅指定分组的倍率变化
+            指定事件
           </Label>
         </div>
       </RadioGroup>
 
-      {row.mode === "groups" ? (
+      {row.event_mode === "custom" ? (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <Checkbox
+                checked={allEventsChecked}
+                onCheckedChange={(v) =>
+                  onChange({
+                    events: v === true ? allNotificationEvents : [],
+                  })
+                }
+                disabled={disabled}
+              />
+              <span>全选事件</span>
+            </label>
+            <span className="text-[11px] text-muted-foreground">
+              已选 {selectedEventCount}/{notificationEventOptions.length}
+            </span>
+          </div>
+          <ScrollArea className="h-36 rounded border border-border bg-muted/30 p-2">
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              {notificationEventOptions.map((option) => {
+                const id = `event-${rowIndex}-${option.id}`
+                const checked = eventOptionChecked(option.events)
+                return (
+                  <label
+                    key={option.id}
+                    htmlFor={id}
+                    className="flex cursor-pointer items-center gap-1.5 text-xs"
+                  >
+                    <Checkbox
+                      id={id}
+                      checked={checked}
+                      onCheckedChange={(v) => toggleEventOption(option.events, v === true)}
+                      disabled={disabled}
+                    />
+                    <span className="truncate">{option.label}</span>
+                  </label>
+                )
+              })}
+            </div>
+          </ScrollArea>
+        </div>
+      ) : null}
+
+      {showRateGroupFilter ? (
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-muted-foreground">倍率分组</p>
+          <RadioGroup
+            value={row.mode}
+            onValueChange={(v) => onChange({ mode: v as "all" | "groups", groups: [] })}
+            className="flex flex-wrap gap-4"
+            disabled={disabled}
+          >
+            <div className="flex items-center gap-1.5">
+              <RadioGroupItem value="all" id={`mode-all-${rowIndex}`} />
+              <Label htmlFor={`mode-all-${rowIndex}`} className="text-xs font-normal">
+                所有分组
+              </Label>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <RadioGroupItem value="groups" id={`mode-grp-${rowIndex}`} />
+              <Label htmlFor={`mode-grp-${rowIndex}`} className="text-xs font-normal">
+                指定分组
+              </Label>
+            </div>
+          </RadioGroup>
+        </div>
+      ) : null}
+
+      {showRateGroupFilter && row.mode === "groups" ? (
         <div className="space-y-1.5">
           {row.channel_id == null ? (
             <p className="text-[11px] text-muted-foreground">请先选择上游</p>
@@ -781,32 +936,47 @@ function SubRowEditor({ row, channels, onChange, onRemove, disabled }: SubRowEdi
               该上游暂未采集到分组数据，先去渠道页"手动刷新倍率"
             </p>
           ) : (
-            <ScrollArea className="max-h-32 rounded border border-border bg-muted/30 p-2">
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                {groupNames.map((name) => {
-                  const id = `grp-${row.channel_id}-${name}`
-                  const checked = row.groups.includes(name)
-                  return (
-                    <label
-                      key={name}
-                      htmlFor={id}
-                      className="flex cursor-pointer items-center gap-1.5 text-xs"
-                    >
-                      <Checkbox
-                        id={id}
-                        checked={checked}
-                        onCheckedChange={(v) => toggleGroup(name, !!v)}
-                        disabled={disabled}
-                      />
-                      <span className="truncate">{name}</span>
-                    </label>
-                  )
-                })}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <label className="flex cursor-pointer items-center gap-1.5">
+                  <Checkbox
+                    checked={allGroupsChecked}
+                    onCheckedChange={(v) => onChange({ groups: v === true ? groupNames : [] })}
+                    disabled={disabled}
+                  />
+                  <span>全选</span>
+                </label>
+                <span className="text-[11px] text-muted-foreground">
+                  已选 {selectedGroupCount}/{groupNames.length}
+                </span>
               </div>
-            </ScrollArea>
+              <ScrollArea className="h-32 rounded border border-border bg-muted/30 p-2">
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  {groupNames.map((name) => {
+                    const id = `grp-${row.channel_id}-${name}`
+                    const checked = row.groups.includes(name)
+                    return (
+                      <label
+                        key={name}
+                        htmlFor={id}
+                        className="flex cursor-pointer items-center gap-1.5 text-xs"
+                      >
+                        <Checkbox
+                          id={id}
+                          checked={checked}
+                          onCheckedChange={(v) => toggleGroup(name, !!v)}
+                          disabled={disabled}
+                        />
+                        <span className="truncate">{name}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </ScrollArea>
+            </div>
           )}
           {row.mode === "groups" && row.groups.length === 0 && row.channel_id != null ? (
-            <p className="text-[11px] text-warning">未勾选任何分组 — 该订阅不会命中任何事件</p>
+            <p className="text-[11px] text-warning">未勾选任何分组，倍率类事件不会命中</p>
           ) : null}
         </div>
       ) : null}

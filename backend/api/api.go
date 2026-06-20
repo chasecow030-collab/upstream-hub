@@ -23,6 +23,7 @@ import (
 type monitorService interface {
 	RefreshBalance(ctx context.Context, c *storage.Channel) error
 	RefreshRates(ctx context.Context, c *storage.Channel) error
+	CheckSubscriptionUsageAlerts(ctx context.Context, c *storage.Channel) error
 }
 
 type channelService interface {

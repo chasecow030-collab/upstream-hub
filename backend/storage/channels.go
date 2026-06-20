@@ -11,7 +11,26 @@ func NewChannels(db *gorm.DB) *Channels { return &Channels{db: db} }
 
 func (r *Channels) Create(c *Channel) error { return r.db.Create(c).Error }
 func (r *Channels) Update(c *Channel) error { return r.db.Save(c).Error }
-func (r *Channels) Delete(id uint) error    { return r.db.Delete(&Channel{}, id).Error }
+func (r *Channels) Delete(id uint) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("channel_id = ?", id).Delete(&AuthSession{}).Error; err != nil {
+			return err
+		}
+		for _, model := range []any{
+			&RateSnapshot{},
+			&RateChangeLog{},
+			&BalanceSnapshot{},
+			&CostSnapshot{},
+			&MonitorLog{},
+			&NotificationCooldown{},
+		} {
+			if err := tx.Where("channel_id = ?", id).Delete(model).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Delete(&Channel{}, id).Error
+	})
+}
 func (r *Channels) FindByID(id uint) (*Channel, error) {
 	var c Channel
 	if err := r.db.First(&c, id).Error; err != nil {

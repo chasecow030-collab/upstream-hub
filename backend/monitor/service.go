@@ -286,6 +286,7 @@ func (s *Service) CheckSubscriptionUsageAlerts(ctx context.Context, c *storage.C
 	}
 	info, err := s.channelSvc.GetSubscriptionUsage(ctx, c.ID)
 	if err != nil {
+		progress.Fail(ctx, progress.StageSubscription, err.Error())
 		s.notifyError(ctx, c, storage.EventMonitorFailed, "订阅用量采集失败", err)
 		return err
 	}
@@ -299,6 +300,8 @@ func (s *Service) CheckSubscriptionUsageAlerts(ctx context.Context, c *storage.C
 		return item.Monthly
 	})
 	s.dispatchSubscriptionExpiryAlert(ctx, c, policy.SubscriptionExpiryThreshold, info.Items)
+	progress.OK(ctx, progress.StageSubscription, fmt.Sprintf("检查订阅用量 %d 项", len(info.Items)),
+		map[string]any{"count": len(info.Items)})
 	return nil
 }
 
@@ -322,7 +325,7 @@ func (s *Service) dispatchSubscriptionWindowAlert(ctx context.Context, c *storag
 	if len(lines) == 0 {
 		return
 	}
-	body := fmt.Sprintf("渠道：%s\n阈值：剩余 %.1f%%\n%s", c.Name, threshold, strings.Join(lines, "\n"))
+	body := fmt.Sprintf("渠道：%s\n维度：%s\n阈值：剩余 %.1f%%\n%s", c.Name, label, threshold, strings.Join(lines, "\n"))
 	_ = s.dispatcher.Dispatch(ctx, notify.Message{
 		Event:     event,
 		ChannelID: c.ID,
@@ -351,7 +354,7 @@ func (s *Service) dispatchSubscriptionExpiryAlert(ctx context.Context, c *storag
 	if len(lines) == 0 {
 		return
 	}
-	body := fmt.Sprintf("渠道：%s\n阈值：剩余 %.0f 小时\n%s", c.Name, threshold.Hours(), strings.Join(lines, "\n"))
+	body := fmt.Sprintf("渠道：%s\n类型：订阅即将到期\n阈值：剩余 %.0f 小时\n%s", c.Name, threshold.Hours(), strings.Join(lines, "\n"))
 	_ = s.dispatcher.Dispatch(ctx, notify.Message{
 		Event:     storage.EventSubscriptionExpiring,
 		ChannelID: c.ID,
