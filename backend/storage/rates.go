@@ -10,6 +10,17 @@ type Rates struct{ db *gorm.DB }
 
 func NewRates(db *gorm.DB) *Rates { return &Rates{db: db} }
 
+var trendNow = time.Now
+var trendLocation = loadTrendLocation()
+
+func loadTrendLocation() *time.Location {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		return time.FixedZone("Asia/Shanghai", 8*60*60)
+	}
+	return loc
+}
+
 // ListByChannel 返回渠道当前所有倍率快照。
 func (r *Rates) ListByChannel(channelID uint) ([]RateSnapshot, error) {
 	var list []RateSnapshot
@@ -164,7 +175,7 @@ func (r *Rates) AggregateBalanceTrend(days int) ([]DailyAggregate, error) {
 	if days <= 0 {
 		days = 7
 	}
-	today := dayStart(time.Now())
+	today := dayStart(trendNow())
 	since := today.AddDate(0, 0, -(days - 1))
 
 	var snapshots []BalanceSnapshot
@@ -207,7 +218,7 @@ func (r *Rates) AggregateCostTrend(days int) ([]DailyCostAggregate, error) {
 	if days <= 0 {
 		days = 7
 	}
-	today := dayStart(time.Now())
+	today := dayStart(trendNow())
 	since := today.AddDate(0, 0, -(days - 1))
 
 	var snapshots []CostSnapshot
@@ -246,8 +257,9 @@ func (r *Rates) AggregateCostTrend(days int) ([]DailyCostAggregate, error) {
 }
 
 func dayStart(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+	local := t.In(trendLocation)
+	y, m, d := local.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, trendLocation)
 }
 
 func dayKey(t time.Time) string {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useTheme } from "next-themes"
-import { Activity, Github, Home, LogOut, RefreshCw, Sun, Moon, Settings } from "lucide-react"
+import { Activity, Github, Home, LogOut, RefreshCw, Sun, Moon, Settings, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -26,6 +26,9 @@ export function MonitorHeader() {
 
   const appTitle = appVersion.data?.title?.trim() || "Upstream-hub"
   const version = appVersion.data?.version?.trim()
+  const latestVersion = appVersion.data?.latest_version?.trim()
+  const updateAvailable = Boolean(appVersion.data?.update_available && latestVersion)
+  const updateURL = appVersion.data?.release_url?.trim() || appVersion.data?.repo_url?.trim()
 
   useEffect(() => setMounted(true), [])
 
@@ -69,7 +72,19 @@ export function MonitorHeader() {
           <div className="min-w-0">
             <h1 className="truncate text-base font-semibold tracking-tight text-foreground">{appTitle}</h1>
             {version ? (
-              <p className="truncate text-[11px] leading-3 text-muted-foreground">{version}</p>
+              <p className="truncate text-[11px] leading-3 text-muted-foreground">
+                {version}
+                {updateAvailable ? (
+                  <a
+                    href={updateURL || "https://github.com/bejix/upstream-hub"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ml-2 font-medium text-foreground underline-offset-2 hover:underline"
+                  >
+                    有新版本 {latestVersion}
+                  </a>
+                ) : null}
+              </p>
             ) : null}
           </div>
         </div>
@@ -138,6 +153,29 @@ export function MonitorHeader() {
             </TooltipTrigger>
             <TooltipContent side="bottom" className="text-xs">
               {"主页"}
+            </TooltipContent>
+          </Tooltip>
+
+          <Tooltip delayDuration={200}>
+            <TooltipTrigger asChild>
+              <Button
+                variant={updateAvailable ? "default" : "outline"}
+                size="icon"
+                onClick={() => appVersion.refetch()}
+                disabled={appVersion.loading}
+                className={cn(
+                  "size-8",
+                  updateAvailable
+                    ? "bg-foreground text-background hover:bg-foreground/90"
+                    : "border-border bg-background text-foreground hover:bg-muted",
+                )}
+                aria-label="检测更新"
+              >
+                <Upload className={cn("size-3.5", appVersion.loading && "animate-pulse")} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-xs">
+              {updateAvailable ? `发现新版本 ${latestVersion}，点击提示可打开仓库` : "检测更新"}
             </TooltipContent>
           </Tooltip>
 

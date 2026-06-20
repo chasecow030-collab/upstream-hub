@@ -78,12 +78,13 @@ function fetchShared<T>(path: string, key: string): Promise<T> {
  * - 后续刷新（refresh tick / refetch）：保留旧 data 继续展示，loading 不切回 true，后台静默拉新
  * - 同 URL + 同 tick 的并发调用共享一次请求
  */
-function useApi<T>(path: string | null): QueryState<T> {
+function useApi<T>(path: string | null, watchRefresh = true): QueryState<T> {
   const [data, setData] = useState<T | null>(null)
   const [loading, setLoading] = useState<boolean>(path !== null)
   const [error, setError] = useState<string | null>(null)
   const [bump, setBump] = useState(0)
-  const globalTick = useRefreshTick()
+  const refreshTick = useRefreshTick()
+  const globalTick = watchRefresh ? refreshTick : 0
 
   // 已经拿到过数据吗？用 ref 防止 setLoading 写回触发额外 effect。
   const hasDataRef = useRef(false)
@@ -130,7 +131,7 @@ export function useDashboardSummary() {
 }
 
 export function useAppVersion() {
-  return useApi<AppVersion>("/version")
+  return useApi<AppVersion>("/version", false)
 }
 
 export function useBalanceTrend(days = 7) {

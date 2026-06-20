@@ -39,8 +39,8 @@ func TestAggregateBalanceTrend(t *testing.T) {
 	db := openTestDB(t)
 	rates := NewRates(db)
 
-	now := time.Now()
-	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	now := time.Now().In(trendLocation)
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, trendLocation)
 	day1 := day0.AddDate(0, 0, -1)
 	day2 := day0.AddDate(0, 0, -2)
 
@@ -87,8 +87,8 @@ func TestAggregateBalanceTrendFillsMissingDays(t *testing.T) {
 	db := openTestDB(t)
 	rates := NewRates(db)
 
-	now := time.Now()
-	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	now := time.Now().In(trendLocation)
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, trendLocation)
 	day1 := day0.AddDate(0, 0, -1)
 	day2 := day0.AddDate(0, 0, -2)
 
@@ -130,8 +130,8 @@ func TestAggregateCostTrend(t *testing.T) {
 	db := openTestDB(t)
 	rates := NewRates(db)
 
-	now := time.Now()
-	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	now := time.Now().In(trendLocation)
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, trendLocation)
 	day1 := day0.AddDate(0, 0, -1)
 	day2 := day0.AddDate(0, 0, -2)
 
@@ -179,8 +179,8 @@ func TestAggregateCostTrendFillsMissingDays(t *testing.T) {
 	db := openTestDB(t)
 	rates := NewRates(db)
 
-	now := time.Now()
-	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	now := time.Now().In(trendLocation)
+	day0 := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, trendLocation)
 	day1 := day0.AddDate(0, 0, -1)
 	day2 := day0.AddDate(0, 0, -2)
 
@@ -215,6 +215,70 @@ func TestAggregateCostTrendFillsMissingDays(t *testing.T) {
 		if got[i].Cost != want[i].Cost {
 			t.Fatalf("cost %d mismatch: got %v want %v", i, got[i].Cost, want[i].Cost)
 		}
+	}
+}
+
+func TestAggregateTrendUsesShanghaiDayBoundary(t *testing.T) {
+	oldNow := trendNow
+	trendNow = func() time.Time {
+		return time.Date(2026, 6, 19, 16, 30, 0, 0, time.UTC)
+	}
+	t.Cleanup(func() { trendNow = oldNow })
+
+	db := openTestDB(t)
+	rates := NewRates(db)
+
+	day0 := time.Date(2026, 6, 20, 0, 0, 0, 0, trendLocation)
+	day1 := day0.AddDate(0, 0, -1)
+
+	balanceSnapshots := []BalanceSnapshot{
+		{ChannelID: 1, Balance: 10, SampledAt: time.Date(2026, 6, 19, 15, 59, 0, 0, time.UTC)},
+		{ChannelID: 1, Balance: 20, SampledAt: time.Date(2026, 6, 19, 16, 1, 0, 0, time.UTC)},
+	}
+	for _, snapshot := range balanceSnapshots {
+		snapshot := snapshot
+		if err := rates.AppendBalance(&snapshot); err != nil {
+			t.Fatalf("append balance: %v", err)
+		}
+	}
+
+	costSnapshots := []CostSnapshot{
+		{ChannelID: 1, TodayCost: 1.5, SampledAt: time.Date(2026, 6, 19, 15, 59, 0, 0, time.UTC)},
+		{ChannelID: 1, TodayCost: 2.5, SampledAt: time.Date(2026, 6, 19, 16, 1, 0, 0, time.UTC)},
+	}
+	for _, snapshot := range costSnapshots {
+		snapshot := snapshot
+		if err := rates.AppendCost(&snapshot); err != nil {
+			t.Fatalf("append cost: %v", err)
+		}
+	}
+
+	balances, err := rates.AggregateBalanceTrend(2)
+	if err != nil {
+		t.Fatalf("aggregate balance trend: %v", err)
+	}
+	if len(balances) != 2 {
+		t.Fatalf("balance days = %d, want 2", len(balances))
+	}
+	if !balances[0].Day.Equal(day1) || balances[0].Balance != 10 {
+		t.Fatalf("previous shanghai day = %#v, want day %s balance 10", balances[0], day1)
+	}
+	if !balances[1].Day.Equal(day0) || balances[1].Balance != 20 {
+		t.Fatalf("current shanghai day = %#v, want day %s balance 20", balances[1], day0)
+	}
+
+	costs, err := rates.AggregateCostTrend(2)
+	if err != nil {
+		t.Fatalf("aggregate cost trend: %v", err)
+	}
+	if len(costs) != 2 {
+		t.Fatalf("cost days = %d, want 2", len(costs))
+	}
+	if !costs[0].Day.Equal(day1) || costs[0].Cost != 1.5 {
+		t.Fatalf("previous shanghai day cost = %#v, want day %s cost 1.5", costs[0], day1)
+	}
+	if !costs[1].Day.Equal(day0) || costs[1].Cost != 2.5 {
+		t.Fatalf("current shanghai day cost = %#v, want day %s cost 2.5", costs[1], day0)
 	}
 }
 

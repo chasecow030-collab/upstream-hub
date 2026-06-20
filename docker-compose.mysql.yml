@@ -4,6 +4,7 @@ services:
     container_name: upstreamhub-mysql
     restart: unless-stopped
     environment:
+      TZ: Asia/Shanghai
       MYSQL_DATABASE: ${MYSQL_DATABASE:-upstreamhub}
       MYSQL_USER: ${MYSQL_USER:-upstreamhub}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me}

@@ -4,6 +4,7 @@ services:
     restart: unless-stopped
     command: ["-config", "/app/data/config.yaml"]
     environment:
+      TZ: Asia/Shanghai
       SERVER_PORT: 8418
       DATABASE_DRIVER: sqlite
       DATABASE_PATH: /app/data/upstream-hub.db

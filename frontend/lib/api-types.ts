@@ -270,6 +270,11 @@ export interface AppVersion {
   name: string
   title: string
   version: string
+  latest_version?: string
+  update_available?: boolean
+  repo_url?: string
+  release_url?: string
+  update_error?: string
 }
 
 export interface ApplyConfigResult {
