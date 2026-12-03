@@ -56,7 +56,9 @@ Upstream Hub 主要解决这些痛点：
 - 支持启用或关闭单个渠道监控。
 - 支持配置余额告警阈值。
 - 支持测试登录、手动同步余额、手动同步倍率。
+- 支持账号密码模式配置附加登录表单参数，适配需要额外字段的 NewAPI / Sub2API 魔改版登录接口。
 - 支持 Cloudflare Turnstile 打码配置，适用于开启 Turnstile 的上游登录场景。
+- 支持在渠道卡片中打开上游站点地址。
 
 ### 余额与消费监控
 
@@ -196,6 +198,7 @@ Upstream Hub 主要解决这些痛点：
 - 通知最大重试次数。
 - 全局代理配置。
 - 代理连通性测试。
+- 版本检查结果通过页面通知提示。
 - 上游请求超时时间和 `User-Agent`。
 - 通知渠道。
 - 验证码服务。
@@ -228,7 +231,7 @@ ADMIN_USERNAME=admin
 ADMIN_PASSWORD=请替换为强密码
 ```
 
-Docker 默认拉取 `ghcr.io/bejix/upstream-hub:${IMAGE_TAG:-latest}`，不会在本机编译镜像。配置和数据都会写入宿主机项目目录下的 `data/`。
+Docker 默认拉取 `ghcr.io/chasecow030-collab/upstream-hub:${IMAGE_TAG:-latest}`，不会在本机编译镜像。配置和数据都会写入宿主机项目目录下的 `data/`。
 
 启动：
 
@@ -261,7 +264,7 @@ IMAGE_TAG=latest
 生产环境建议锁定具体版本，例如：
 
 ```env
-IMAGE_TAG=v0.2.3
+IMAGE_TAG=v0.3.2
 ```
 
 ## MySQL 部署
@@ -422,7 +425,7 @@ POST /api/settings/proxy/test
 
 #### 账号密码模式
 
-填写上游站点地址、用户名、密码。若上游开启 Turnstile，需要先在“验证码服务”中配置打码平台，然后在渠道中启用 Turnstile。
+填写上游站点地址、用户名、密码。若上游登录接口需要额外字段，可以在“附加表单参数”中填写 JSON 对象；若上游开启 Turnstile，需要先在“验证码服务”中配置打码平台，然后在渠道中启用 Turnstile。
 
 #### Token/Cookie 模式
 
@@ -1026,3 +1029,9 @@ http://127.0.0.1:8418
 ## License
 
 MIT
+
+## 主站监控与网页升级
+
+Hub 使用 MAIN_SITE_URL 和受限 MAIN_SITE_ADMIN_KEY 读取分组倍率。配置 MAIN_SITE_USER_JWT 后，健康状态取自普通账号有权查看的分组。Telegram 查询使用 TG_QUERY_TOKEN 和 TG_QUERY_CHAT_ID。
+
+首次接入网页升级见 [安装说明](deploy/online-update/README.md)。

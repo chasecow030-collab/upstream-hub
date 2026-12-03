@@ -1,6 +1,6 @@
 services:
   app:
-    image: ghcr.io/bejix/upstream-hub:${IMAGE_TAG:-latest}
+    image: ghcr.io/chasecow030-collab/upstream-hub:${IMAGE_TAG:-latest}
     restart: unless-stopped
     command: ["-config", "/app/data/config.yaml"]
     environment:
