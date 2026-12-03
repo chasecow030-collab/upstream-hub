@@ -46,6 +46,7 @@ export interface Channel {
   site_url: string
   username: string
   credential_mode: CredentialMode
+  login_extra_params: string
   turnstile_enabled: boolean
   ignore_announcements: boolean
   subscription_enabled: boolean
@@ -294,6 +295,7 @@ export interface AppVersion {
   update_available?: boolean
   repo_url?: string
   release_url?: string
+  install_status?: string
   update_error?: string
 }
 
