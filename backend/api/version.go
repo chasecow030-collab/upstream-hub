@@ -16,9 +16,10 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const (
-	githubRepoURL              = "https://github.com/bejix/upstream-hub"
-	defaultGitHubLatestRelease = "https://api.github.com/repos/bejix/upstream-hub/releases/latest"
+var (
+	githubRepo                 = "chasecow030-collab/upstream-hub"
+	githubRepoURL              = "https://github.com/" + githubRepo
+	defaultGitHubLatestRelease = "https://api.github.com/repos/" + githubRepo + "/releases/latest"
 )
 
 var (
@@ -34,6 +35,7 @@ type versionResponse struct {
 	UpdateAvailable bool   `json:"update_available"`
 	RepoURL         string `json:"repo_url"`
 	ReleaseURL      string `json:"release_url"`
+	InstallStatus   string `json:"install_status,omitempty"`
 	UpdateError     string `json:"update_error"`
 }
 
@@ -43,6 +45,7 @@ type githubReleaseResponse struct {
 }
 
 func registerVersion(api *gin.RouterGroup, d *Deps) {
+	registerOnlineUpdate(api, d)
 	api.GET("/version", func(c *gin.Context) {
 		force := c.Query("force") == "1" || strings.EqualFold(c.Query("force"), "true")
 		c.JSON(http.StatusOK, buildVersionResponse(c.Request.Context(), d, force))
@@ -60,10 +63,11 @@ func buildVersionResponse(ctx context.Context, d *Deps, force bool) versionRespo
 	}
 
 	resp := versionResponse{
-		Name:    "upstream-hub",
-		Title:   app.Title,
-		Version: global.VERSION,
-		RepoURL: githubRepoURL,
+		Name:          "upstream-hub",
+		Title:         app.Title,
+		Version:       global.VERSION,
+		RepoURL:       githubRepoURL,
+		InstallStatus: onlineUpdateStatus(),
 	}
 
 	latest, releaseURL, err := fetchLatestGitHubRelease(ctx, versionCheckClient(proxyCfg, force))
