@@ -80,13 +80,17 @@ func (c *Client) GetTurnstileSiteKey(ctx context.Context, ch *connector.Channel)
 
 func (c *Client) Login(ctx context.Context, ch *connector.Channel) (*connector.AuthSession, error) {
 	site := strings.TrimRight(ch.SiteURL, "/")
+	body := map[string]any{
+		"username": ch.Username,
+		"password": ch.Password,
+	}
+	for k, v := range ch.LoginExtraParams {
+		body[k] = v
+	}
 	req := c.http.R().
 		SetContext(ctx).
 		SetHeader("Content-Type", "application/json").
-		SetBody(map[string]string{
-			"username": ch.Username,
-			"password": ch.Password,
-		})
+		SetBody(body)
 	if ch.TurnstileToken != "" {
 		req.SetQueryParam("turnstile", ch.TurnstileToken)
 	}
