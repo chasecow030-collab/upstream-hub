@@ -143,6 +143,7 @@ type CreateInput struct {
 	Password            string
 	CredentialMode      storage.CredentialMode
 	TokenCredential     string // JSON：password 模式时为空
+	LoginExtraParams    string
 	TurnstileEnabled    bool
 	IgnoreAnnouncements bool
 	SubscriptionEnabled bool
@@ -164,6 +165,10 @@ func (s *Service) Create(in CreateInput) (*storage.Channel, error) {
 	if err := validateCredential(in.Type, mode, rawCred); err != nil {
 		return nil, err
 	}
+	loginExtraParams, err := normalizeLoginExtraParams(in.LoginExtraParams)
+	if err != nil {
+		return nil, err
+	}
 
 	enc, err := s.Cipher.Encrypt(rawCred)
 	if err != nil {
@@ -176,6 +181,7 @@ func (s *Service) Create(in CreateInput) (*storage.Channel, error) {
 		Username:            in.Username,
 		PasswordCipher:      enc,
 		CredentialMode:      mode,
+		LoginExtraParams:    loginExtraParams,
 		TurnstileEnabled:    in.TurnstileEnabled && mode == storage.CredentialModePassword, // token 模式不需要打码
 		IgnoreAnnouncements: in.IgnoreAnnouncements,
 		SubscriptionEnabled: in.SubscriptionEnabled,
@@ -202,6 +208,7 @@ type UpdateInput struct {
 	Password            *string
 	CredentialMode      *storage.CredentialMode
 	TokenCredential     *string // JSON
+	LoginExtraParams    *string
 	TurnstileEnabled    *bool
 	IgnoreAnnouncements *bool
 	SubscriptionEnabled *bool
@@ -272,6 +279,16 @@ func (s *Service) Update(id uint, in UpdateInput) (*storage.Channel, error) {
 		// 理论上面已挡住，这里兜底
 		return nil, errors.New("凭据模式变更必须同时提供新凭据")
 	}
+	if in.LoginExtraParams != nil {
+		loginExtraParams, err := normalizeLoginExtraParams(*in.LoginExtraParams)
+		if err != nil {
+			return nil, err
+		}
+		if loginExtraParams != c.LoginExtraParams {
+			c.LoginExtraParams = loginExtraParams
+			_ = s.AuthSessions.Delete(c.ID)
+		}
+	}
 
 	if in.TurnstileEnabled != nil {
 		c.TurnstileEnabled = *in.TurnstileEnabled && finalMode == storage.CredentialModePassword
@@ -305,6 +322,36 @@ func (s *Service) Update(id uint, in UpdateInput) (*storage.Channel, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+func normalizeLoginExtraParams(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+		return "", fmt.Errorf("解析附加表单参数 JSON 失败：%w", err)
+	}
+	if obj == nil {
+		return "", errors.New("附加表单参数必须是 JSON 对象")
+	}
+	return raw, nil
+}
+
+func parseLoginExtraParams(raw string) (map[string]any, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+		return nil, fmt.Errorf("解析附加表单参数 JSON 失败：%w", err)
+	}
+	if obj == nil {
+		return nil, errors.New("附加表单参数必须是 JSON 对象")
+	}
+	return obj, nil
 }
 
 // selectRawCredential 在 Create 时根据 mode 决定要落库的明文凭据字符串。
@@ -382,8 +429,14 @@ func (s *Service) Resolve(ctx context.Context, c *storage.Channel) (*connector.C
 		Type:             connector.ChannelType(c.Type),
 		SiteURL:          c.SiteURL,
 		Username:         c.Username,
+		LoginExtraParams: nil,
 		TurnstileEnabled: c.TurnstileEnabled,
 	}
+	loginExtraParams, err := parseLoginExtraParams(c.LoginExtraParams)
+	if err != nil {
+		return nil, err
+	}
+	resolved.LoginExtraParams = loginExtraParams
 	if c.ProxyEnabled {
 		proxyURL, err := s.proxyURL()
 		if err != nil {
