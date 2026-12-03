@@ -1,0 +1,365 @@
+// Package mainsite reads the operator's Sub2API instance independently of Hub channels.
+package mainsite
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type object = map[string]any
+type Group struct {
+	Name         string   `json:"name"`
+	Platform     string   `json:"platform"`
+	Rate         float64  `json:"rate"`
+	Peak         *float64 `json:"peak"`
+	Markup       *float64 `json:"markup"`
+	Health       string   `json:"health"`
+	Cache        *float64 `json:"cache"`
+	Availability *float64 `json:"availability"`
+	Latency      *float64 `json:"latency"`
+	Reasons      []string `json:"reasons,omitempty"`
+	History      []string `json:"history"`
+}
+type Report struct {
+	Groups  []Group `json:"groups"`
+	Warning string  `json:"warning,omitempty"`
+}
+
+var client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
+
+func Load(ctx context.Context, window string) (Report, error) {
+	report := Report{Groups: []Group{}}
+	base := strings.TrimRight(strings.TrimSpace(os.Getenv("MAIN_SITE_URL")), "/")
+	key := strings.TrimSpace(os.Getenv("MAIN_SITE_ADMIN_KEY"))
+	jwt := strings.TrimSpace(os.Getenv("MAIN_SITE_JWT"))
+	userJWT, userMode := os.LookupEnv("MAIN_SITE_USER_JWT")
+	userJWT = strings.TrimSpace(userJWT)
+	if userMode && (userJWT == "" || key == "") {
+		return report, errors.New("用户侧监控需要主站分组读取 Key 和普通账号登录凭据")
+	}
+	uri, err := url.Parse(base)
+	if err != nil || uri.Hostname() == "" || uri.User != nil || uri.RawQuery != "" || uri.Fragment != "" || (uri.Scheme != "https" && uri.Scheme != "http") || (key == "" && jwt == "") {
+		return report, errors.New("请在 Hub 服务端配置主站地址和管理员凭据")
+	}
+	if window != "90m" && window != "24h" && window != "7d" && window != "30d" {
+		return report, errors.New("统计窗口无效")
+	}
+	groups, err := read(ctx, base+"/api/v1/admin/groups/all?include_inactive=false", key, jwt, "groups", "items", "results")
+	if err != nil {
+		return report, fmt.Errorf("分组倍率读取失败：%w", err)
+	}
+	monitorKey := key
+	if jwt != "" {
+		monitorKey = ""
+	}
+	monitorPath := "/api/v1/admin/channel-monitor-v2/matrix"
+	if userMode {
+		monitorPath = "/api/v1/channel-monitor-v2/matrix"
+		monitorKey, jwt = "", userJWT
+	}
+	rows, err := read(ctx, base+monitorPath+"?group_by=platform_group&range="+window, monitorKey, jwt, "items", "result", "matrix")
+	if err != nil {
+		if userMode {
+			return report, fmt.Errorf("普通账号读取渠道监控失败：%w", err)
+		}
+		report.Warning = "渠道监控 V2 暂不可用：" + err.Error()
+	}
+	byID := map[string]object{}
+	byName := map[[2]string]object{}
+	for _, r := range rows {
+		if id := str(r, "group_id", "id"); id != "" {
+			byID[id] = r
+		}
+		byName[[2]string{str(r, "platform"), str(r, "group_name", "name")}] = r
+	}
+	for _, g := range groups {
+		rate := num(g["rate_multiplier"])
+		status := strings.ToLower(str(g, "status"))
+		if rate == nil || !(status == "" || status == "active" || status == "enabled" || status == "启用" || status == "运行中") {
+			continue
+		}
+		id, name, platform := str(g, "id", "group_id"), str(g, "name", "group_name"), str(g, "platform")
+		if name == "" {
+			name = id
+		}
+		row := byID[id]
+		if userMode && row == nil {
+			continue // Only publish group IDs returned by the user-scoped endpoint.
+		}
+		if row == nil {
+			row = byName[[2]string{platform, name}]
+		}
+		entry := Group{Name: name, Platform: platform, Rate: *rate, Health: "无数据", History: []string{}}
+		if enabled(g["peak_rate_enabled"]) {
+			entry.Peak = num(g["peak_rate_multiplier"])
+		}
+		if enabled(g["dynamic_rate_enabled"]) {
+			entry.Markup = num(g["dynamic_rate_markup"])
+		}
+		health, metrics := obj(row["health"]), obj(row["metrics"])
+		entry.Health = label(str(health, "overall"))
+		if str(health, "overall") == "" {
+			entry.Health = label(str(row, "overall"))
+		}
+		min := number(50, metrics["cache_rate_minimum_sample"], metrics["cache_rate_min_samples"], health["cache_rate_minimum_sample"], health["cache_rate_min_samples"], health["minimum_sample"], obj(health["cache"])["minimum_sample"])
+		if min < 1 {
+			min = 50
+		}
+		cacheRated := number(0, metrics["cache_rate_denominator"], row["cache_rate_denominator"]) >= min
+		if userMode {
+			// User responses redact sample counts after computing health grades.
+			cacheRated = label(str(health, "cache")) != "无数据" || num(health["cache_score"]) != nil
+		}
+		if cacheRated {
+			entry.Cache = fraction(metrics["cache_rate"])
+		}
+		if e := fraction(metrics["error_rate"]); e != nil && (!userMode || label(str(health, "error_rate")) != "无数据") {
+			a := 1 - *e
+			entry.Availability = &a
+		}
+		entry.Latency = num(obj(metrics["ttft"])["avg_ms"])
+		if report.Warning == "" && entry.Health != "健康" {
+			entry.Reasons = healthReasons(row, health, metrics, entry, userMode)
+		}
+		buckets, _ := row["buckets"].([]any)
+		if len(buckets) > 30 {
+			buckets = buckets[len(buckets)-30:]
+		}
+		for _, b := range buckets {
+			bucket := obj(b)
+			state := "无数据"
+			if userMode || number(0, obj(bucket["metrics"])["request_count"]) > 0 {
+				state = label(str(obj(bucket["health"]), "overall"))
+			}
+			entry.History = append(entry.History, state)
+		}
+		report.Groups = append(report.Groups, entry)
+	}
+	return report, nil
+}
+
+func healthReasons(row, health, metrics object, entry Group, userMode bool) []string {
+	if row == nil {
+		return []string{"当前窗口没有该分组的监控记录"}
+	}
+	var reasons []string
+	for _, dimension := range []struct {
+		key, name string
+		value     *float64
+		scale     float64
+		unit      string
+	}{
+		{"error_rate", "请求错误率", fraction(metrics["error_rate"]), 100, "%"},
+		{"ttft", "首 token 延迟", entry.Latency, 1, " ms（平均）"},
+		{"cache", "缓存命中率", entry.Cache, 100, "%"},
+	} {
+		state := label(str(health, dimension.key))
+		if state != "警告" && state != "异常" {
+			continue
+		}
+		reason := dimension.name + "被评为" + state
+		if dimension.value != nil {
+			reason += fmt.Sprintf("，%.1f%s", *dimension.value*dimension.scale, dimension.unit)
+		}
+		reasons = append(reasons, reason)
+	}
+	if len(reasons) > 0 {
+		return reasons
+	}
+	if entry.Health == "无数据" {
+		if userMode {
+			return []string{"主站尚未给出该分组的健康判定"}
+		}
+		count := num(metrics["request_count"])
+		if count != nil && *count == 0 {
+			return []string{"当前窗口记录到 0 次请求"}
+		}
+		if min := num(health["minimum_sample"]); count != nil && min != nil && *count < *min {
+			return []string{fmt.Sprintf("当前窗口 %.0f 次请求，健康评估至少需要 %.0f 次", *count, *min)}
+		}
+		return []string{"主站尚未给出该分组的健康判定"}
+	}
+	return []string{"主站给出了整体评级，未返回具体异常指标"}
+}
+
+func read(ctx context.Context, endpoint, key, jwt string, keys ...string) ([]object, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, errors.New("地址无效")
+	}
+	req.Header.Set("Accept", "application/json")
+	if key != "" {
+		req.Header.Set("x-api-key", key)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+jwt)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, errors.New("请求失败或超时")
+	}
+	defer resp.Body.Close()
+	const limit = 16 << 20
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(b) > limit {
+		return nil, errors.New("主站响应过大或读取失败")
+	}
+	if resp.StatusCode != 200 {
+		if detail := responseErrorDetail(b); detail != "" {
+			return nil, fmt.Errorf("主站 HTTP %d（%s）", resp.StatusCode, detail)
+		}
+		return nil, fmt.Errorf("主站 HTTP %d", resp.StatusCode)
+	}
+	var payload any
+	dec := json.NewDecoder(strings.NewReader(string(b)))
+	dec.UseNumber()
+	if dec.Decode(&payload) != nil {
+		return nil, errors.New("主站返回了无效 JSON")
+	}
+	items, found := list(payload, append([]string{"data"}, keys...), 0)
+	if !found {
+		return nil, errors.New("主站响应缺少分组列表")
+	}
+	return items, nil
+}
+
+// responseErrorDetail keeps the upstream status useful without echoing an
+// arbitrary response body into the Hub UI or Telegram. Sub2API has used both
+// flat and nested error envelopes across releases.
+func responseErrorDetail(body []byte) string {
+	var payload any
+	if json.Unmarshal(body, &payload) != nil {
+		return ""
+	}
+	return errorDetail(payload, 0)
+}
+
+func errorDetail(value any, depth int) string {
+	if depth > 3 {
+		return ""
+	}
+	if row, ok := value.(map[string]any); ok {
+		code, _ := row["code"].(string)
+		message, _ := row["message"].(string)
+		if code != "" && message != "" {
+			return trimDetail(code + "：" + message)
+		}
+		if code != "" {
+			return trimDetail(code)
+		}
+		if message != "" {
+			return trimDetail(message)
+		}
+		if detail, ok := row["detail"].(string); ok && detail != "" {
+			return trimDetail(detail)
+		}
+		for _, key := range []string{"error", "data", "result"} {
+			if detail := errorDetail(row[key], depth+1); detail != "" {
+				return detail
+			}
+		}
+	}
+	return ""
+}
+
+func trimDetail(value string) string {
+	value = strings.Join(strings.Fields(value), " ")
+	if len(value) > 240 {
+		return value[:240] + "…"
+	}
+	return value
+}
+func list(v any, keys []string, depth int) ([]object, bool) {
+	if depth > 10 {
+		return nil, false
+	}
+	if values, ok := v.([]any); ok {
+		rows := make([]object, 0, len(values))
+		for _, item := range values {
+			if x := obj(item); x != nil {
+				rows = append(rows, x)
+			}
+		}
+		return rows, true
+	}
+	for _, key := range keys {
+		if next := obj(v)[key]; next != nil {
+			if rows, ok := list(next, keys, depth+1); ok {
+				return rows, true
+			}
+		}
+	}
+	return nil, false
+}
+func obj(v any) object { r, _ := v.(map[string]any); return r }
+func str(row object, keys ...string) string {
+	for _, k := range keys {
+		switch v := row[k].(type) {
+		case string:
+			if t := strings.TrimSpace(v); t != "" {
+				return t
+			}
+		case json.Number:
+			return v.String()
+		}
+	}
+	return ""
+}
+func num(v any) *float64 {
+	var s string
+	switch t := v.(type) {
+	case string:
+		s = t
+	case json.Number:
+		s = t.String()
+	default:
+		return nil
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil
+	}
+	return &f
+}
+func number(def float64, values ...any) float64 {
+	for _, v := range values {
+		if f := num(v); f != nil {
+			return *f
+		}
+	}
+	return def
+}
+func fraction(v any) *float64 {
+	f := num(v)
+	if f == nil || *f < 0 || *f > 1 {
+		return nil
+	}
+	return f
+}
+func enabled(v any) bool {
+	switch strings.ToLower(fmt.Sprint(v)) {
+	case "true", "1", "on", "yes":
+		return true
+	}
+	return false
+}
+func label(s string) string {
+	switch strings.ToLower(s) {
+	case "healthy", "ok":
+		return "健康"
+	case "warning", "degraded":
+		return "警告"
+	case "critical", "error", "unhealthy":
+		return "异常"
+	}
+	return "无数据"
+}
