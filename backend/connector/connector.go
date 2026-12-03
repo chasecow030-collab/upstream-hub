@@ -32,6 +32,7 @@ type Channel struct {
 	SiteURL          string
 	Username         string
 	Password         string
+	LoginExtraParams map[string]any
 	TurnstileEnabled bool
 	ProxyURL         string
 	// TurnstileToken 由调用方在 Login 前预先求解打码后填入；为空则直接发起登录。
