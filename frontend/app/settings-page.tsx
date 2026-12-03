@@ -263,6 +263,20 @@ export default function SettingsPage() {
     }
   }
 
+  async function installVersion() {
+    const version = versionInfo?.latest_version;
+    if (!version) return;
+    setCheckingVersion(true);
+    try {
+      await apiFetch("/settings/update", { method: "POST", body: JSON.stringify({ version }) });
+      toast.success("已提交升级。服务恢复后点击检测更新查看结果。");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "提交升级失败");
+    } finally {
+      setCheckingVersion(false);
+    }
+  }
+
   async function handleCheckVersion() {
     setCheckingVersion(true);
     try {
@@ -272,7 +286,6 @@ export default function SettingsPage() {
       if (result.update_error) {
         toast.error(result.update_error);
       } else if (result.update_available && result.latest_version) {
-        window.alert(`发现新版本 ${result.latest_version}`);
         toast.warning(`发现新版本 ${result.latest_version}`);
       } else {
         toast.success("当前已是最新版本");
@@ -359,6 +372,19 @@ export default function SettingsPage() {
                     />
                     {checkingVersion ? "检测中..." : "检测更新"}
                   </Button>
+                  {versionInfo?.install_status && <span role="status">{versionInfo.install_status}</span>}
+                  {versionInfo?.update_available && (
+                    <Button size="sm" disabled={checkingVersion} onClick={installVersion}>
+                      安装 {versionInfo.latest_version}
+                    </Button>
+                  )}
+                  {versionInfo?.update_available && versionInfo.release_url ? (
+                    <Button asChild size="sm" variant="outline" className="h-7 px-2 text-xs">
+                      <a href={versionInfo.release_url} target="_blank" rel="noopener noreferrer">
+                        查看新版
+                      </a>
+                    </Button>
+                  ) : null}
                 </div>
                 <div className="grid gap-4 md:grid-cols-2">
                   <Field
