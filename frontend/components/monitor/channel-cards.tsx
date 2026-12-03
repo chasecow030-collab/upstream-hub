@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   CreditCard,
+  ExternalLink,
   KeyRound,
   Loader2,
   LogIn,
@@ -593,8 +594,32 @@ export function ChannelCards() {
                         </span>
                       ) : null}
                     </div>
-                    <div className="shrink-0 text-right text-[10px] leading-4 text-muted-foreground">
-                      <p>{relativeTime(c.last_balance_at ?? c.updated_at)}</p>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="text-right text-[10px] leading-4 text-muted-foreground">
+                        <p>{relativeTime(c.last_balance_at ?? c.updated_at)}</p>
+                      </div>
+                      <Tooltip delayDuration={150}>
+                        <TooltipTrigger asChild>
+                          <Button
+                            asChild
+                            variant="ghost"
+                            size="icon-sm"
+                            className="size-7 text-muted-foreground hover:text-foreground"
+                          >
+                            <a
+                              href={c.site_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`新窗口打开 ${c.name} 站点地址`}
+                            >
+                              <ExternalLink className="size-3.5" />
+                            </a>
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="text-xs">
+                          {"新窗口打开站点地址"}
+                        </TooltipContent>
+                      </Tooltip>
                     </div>
                   </div>
 

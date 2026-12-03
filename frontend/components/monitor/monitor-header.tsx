@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useTheme } from "next-themes"
-import { Activity, Github, Home, LogOut, RefreshCw, Sun, Moon, Settings, Upload } from "lucide-react"
+import { Activity, Home, LogOut, RefreshCw, Sun, Moon, Settings, Upload } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -73,7 +73,6 @@ export function MonitorHeader() {
       if (result.update_error) {
         toast.error(result.update_error)
       } else if (result.update_available && result.latest_version) {
-        window.alert(`发现新版本 ${result.latest_version}`)
         toast.warning(`发现新版本 ${result.latest_version}`)
       } else {
         toast.success("当前已是最新版本")
@@ -106,9 +105,9 @@ export function MonitorHeader() {
                 >
                   {checkingVersion ? "检测中..." : `v${version}`}
                 </button>
-                {updateAvailable ? (
+                {updateAvailable && updateURL ? (
                   <a
-                    href={updateURL || "https://github.com/bejix/upstream-hub"}
+                    href={updateURL}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="ml-2 font-medium text-emerald-600 underline-offset-2 hover:text-emerald-700 hover:underline"
@@ -203,29 +202,6 @@ export function MonitorHeader() {
             </TooltipTrigger>
             <TooltipContent side="bottom" className="text-xs">
               {"系统设置"}
-            </TooltipContent>
-          </Tooltip>
-
-          <Tooltip delayDuration={200}>
-            <TooltipTrigger asChild>
-              <Button
-                asChild
-                variant="outline"
-                size="icon"
-                className="size-8 border-border bg-background text-foreground hover:bg-muted"
-                aria-label="GitHub 仓库"
-              >
-                <a
-                  href="https://github.com/bejix/upstream-hub"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Github className="size-3.5" />
-                </a>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="text-xs">
-              {"GitHub · bejix/upstream-hub"}
             </TooltipContent>
           </Tooltip>
 
