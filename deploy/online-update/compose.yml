@@ -1,0 +1,4 @@
+services:
+  app:
+    volumes:
+      - /var/lib/upstream-hub-update:/run/upstream-hub-update:ro
