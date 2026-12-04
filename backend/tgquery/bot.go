@@ -151,7 +151,7 @@ func (b *bot) poll(ctx context.Context, offset *int64, log *slog.Logger) error {
 	return nil
 }
 
-const help = "主站查询\n/rate 或 /倍率 — 分组倍率\n/status — 健康状态与原因\n/channelimage 或 /渠道图 — 最近 30 个时段的状态图\n可追加 90m、24h、7d、30d，例如 /status 7d。默认 24h。"
+const help = "主站查询\n/流水 或 /flow — 今日 API 消费与余额充值收款\n/rate 或 /倍率 — 分组倍率\n/status — 健康状态与原因\n/channelimage 或 /渠道图 — 最近 30 个时段的状态图\n可追加 90m、24h、7d、30d，例如 /status 7d。默认 24h。"
 
 func (b *bot) reply(ctx context.Context, text string) error {
 	parts := strings.Fields(text)
@@ -163,6 +163,11 @@ func (b *bot) reply(ctx context.Context, text string) error {
 		return nil
 	}
 	switch command {
+	case "/flow", "/流水":
+		if len(parts) != 1 {
+			return b.send(ctx, "请发送 /流水 查询今天。")
+		}
+		return b.send(ctx, dailyFlow(ctx, time.Now()))
 	case "/start", "/help":
 		return b.send(ctx, help)
 	case "/rate", "/multiplier", "/倍率", "/status", "/channelimage", "/渠道图":
