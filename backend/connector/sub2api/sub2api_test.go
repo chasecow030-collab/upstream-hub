@@ -34,6 +34,36 @@ func TestSetHTTPConfigAppliesUserAgentAndTimeout(t *testing.T) {
 	}
 }
 
+func TestLoginAddsExtraParams(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode body: %v", err)
+		}
+		if body["email"] != "u" || body["password"] != "p" || body["device_id"] != "d1" {
+			t.Fatalf("body = %#v", body)
+		}
+		_, _ = w.Write([]byte(`{"code":0,"message":"success","data":{"access_token":"token","expires_in":3600}}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	session, err := c.Login(context.Background(), &connector.Channel{
+		SiteURL:          srv.URL,
+		Username:         "u",
+		Password:         "p",
+		LoginExtraParams: map[string]any{"device_id": "d1"},
+	})
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if session.AccessToken != "token" {
+		t.Fatalf("session = %#v", session)
+	}
+}
+
 func TestGetCosts(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/usage/dashboard/stats", func(w http.ResponseWriter, r *http.Request) {

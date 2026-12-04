@@ -29,6 +29,7 @@ RUN pnpm build
 
 # ---------- Stage 2: 后端 ----------
 FROM golang:1.23-alpine AS go-builder
+ARG RELEASE_REPOSITORY=chasecow030-collab/upstream-hub
 WORKDIR /src
 
 # 先 go.mod / go.sum 走缓存
@@ -44,7 +45,7 @@ COPY --from=frontend-builder /web/dist ./web/dist
 
 RUN CGO_ENABLED=0 GOOS=linux go build \
         -trimpath \
-        -ldflags="-s -w" \
+        -ldflags="-s -w -X github.com/bejix/upstream-hub/backend/api.githubRepo=${RELEASE_REPOSITORY}" \
         -o /out/upstream-hub \
         ./cmd/server
 

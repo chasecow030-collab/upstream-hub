@@ -23,6 +23,7 @@ import (
 	"github.com/bejix/upstream-hub/backend/runtimeconfig"
 	"github.com/bejix/upstream-hub/backend/scheduler"
 	"github.com/bejix/upstream-hub/backend/storage"
+	"github.com/bejix/upstream-hub/backend/tgquery"
 	"github.com/bejix/upstream-hub/web"
 	"github.com/gin-gonic/gin"
 
@@ -190,9 +191,12 @@ func main() {
 	}()
 	log.Info("http server listening", "addr", srv.Addr)
 
+	botCtx, stopBot := context.WithCancel(context.Background())
+	go tgquery.Run(botCtx, log)
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
+	stopBot()
 	log.Info("shutdown signal received")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

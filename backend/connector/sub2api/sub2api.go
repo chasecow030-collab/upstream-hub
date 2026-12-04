@@ -77,9 +77,12 @@ func (c *Client) GetTurnstileSiteKey(ctx context.Context, ch *connector.Channel)
 
 func (c *Client) Login(ctx context.Context, ch *connector.Channel) (*connector.AuthSession, error) {
 	site := strings.TrimRight(ch.SiteURL, "/")
-	body := map[string]string{
+	body := map[string]any{
 		"email":    ch.Username,
 		"password": ch.Password,
+	}
+	for k, v := range ch.LoginExtraParams {
+		body[k] = v
 	}
 	if ch.TurnstileToken != "" {
 		body["turnstile_token"] = ch.TurnstileToken

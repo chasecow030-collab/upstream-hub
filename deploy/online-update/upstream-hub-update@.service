@@ -1,0 +1,7 @@
+[Unit]
+Description=Install an Upstream Hub release
+[Service]
+ExecStart=/usr/local/lib/upstream-hub-update/worker.sh
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal

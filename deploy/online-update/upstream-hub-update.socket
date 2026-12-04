@@ -1,0 +1,9 @@
+[Unit]
+Description=Upstream Hub update requests
+[Socket]
+ListenStream=/var/lib/upstream-hub-update/install.sock
+SocketMode=0600
+DirectoryMode=0755
+Accept=yes
+[Install]
+WantedBy=sockets.target

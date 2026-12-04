@@ -53,6 +53,7 @@ interface FormState {
   site_url: string
   username: string
   password: string
+  login_extra_params: string
 
   credential_mode: CredentialMode
   // NewAPI token 模式
@@ -77,6 +78,7 @@ function initialState(c?: Channel | null): FormState {
     site_url: c?.site_url ?? "",
     username: c?.username ?? "",
     password: "",
+    login_extra_params: c?.login_extra_params ?? "",
     credential_mode: c?.credential_mode ?? "password",
     newapi_cookie: "",
     newapi_user_id: "",
@@ -137,6 +139,18 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
       if (!Number.isFinite(threshold) || threshold < 0) {
         throw new Error("余额阈值必须是非负数")
       }
+      const loginExtraParams = isTokenMode ? "" : form.login_extra_params.trim()
+      if (loginExtraParams) {
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(loginExtraParams)
+        } catch {
+          throw new Error("附加表单参数 JSON 格式错误")
+        }
+        if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") {
+          throw new Error("附加表单参数必须是 JSON 对象")
+        }
+      }
 
       // token 模式：用户填的字段对应不同 connector 的 token JSON
       let tokenCredential = ""
@@ -184,6 +198,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
           site_url: form.site_url,
           username: form.username,
           credential_mode: form.credential_mode,
+          login_extra_params: loginExtraParams,
           balance_threshold: threshold,
           monitor_enabled: form.monitor_enabled,
           turnstile_enabled: !isTokenMode && form.turnstile_enabled,
@@ -207,6 +222,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
             site_url: form.site_url,
             username: form.username,
             credential_mode: form.credential_mode,
+            login_extra_params: loginExtraParams,
             password: isTokenMode ? "" : form.password,
             token_credential: isTokenMode ? tokenCredential : "",
             balance_threshold: threshold,
@@ -433,6 +449,24 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
             </>
           ) : null}
 
+          {!isTokenMode ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="login-extra-params">附加表单参数</Label>
+              <Textarea
+                id="login-extra-params"
+                placeholder='{"device_id":"xxx"}'
+                value={form.login_extra_params}
+                onChange={(e) => setForm({ ...form, login_extra_params: e.target.value })}
+                rows={3}
+                className="field-sizing-fixed text-xs font-mono"
+                disabled={submitting}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                用于非标准 Sub2API / NewAPI 魔改版增加的登录参数字段。
+              </p>
+            </div>
+          ) : null}
+
           <div className="space-y-1.5">
             <Label htmlFor="threshold">余额阈值（低于此值发告警，0 = 不告警）</Label>
             <Input
@@ -566,10 +600,6 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
   )
 }
 
-/**
- * NewAPITokenHelp 是 Cookie / User ID 的获取指引浮窗。
- * 用 Popover 而不是新页面 / 新对话框，避免在表单流程中打断用户。
- */
 function NewAPITokenHelp() {
   return (
     <Popover>
@@ -592,7 +622,7 @@ function NewAPITokenHelp() {
         </ol>
         <p className="mt-2 font-medium text-foreground">获取 User ID</p>
         <p className="mt-1 text-muted-foreground">
-          登录 NewAPI 后到「个人设置」页，页面上会显示用户 ID（整数）。或在 URL <span className="font-mono">/user</span> 后的数字。
+          登录 NewAPI 后到「个人设置」页查看用户 ID，或到 Application / Local Storage 里复制 <span className="font-mono">uid</span>。
         </p>
       </PopoverContent>
     </Popover>
@@ -611,16 +641,20 @@ function Sub2APITokenHelp() {
           如何获取？
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-80 text-xs" align="end">
+      <PopoverContent className="w-96 text-xs" align="end">
         <p className="font-medium text-foreground">获取 Access Token</p>
         <ol className="mt-1 ml-4 list-decimal space-y-0.5 text-muted-foreground">
           <li>在浏览器登录 Sub2API 站点</li>
           <li>按 F12 打开 DevTools，切到 Application / 存储 标签</li>
           <li>左侧 Local Storage 选中站点域名</li>
-          <li>找到 <span className="font-mono text-foreground">access_token</span> 字段并复制</li>
+          <li>找到 <span className="font-mono text-foreground">auth_token</span> 字段并复制；旧版可能叫 <span className="font-mono text-foreground">access_token</span></li>
         </ol>
+        <p className="mt-2 font-medium text-foreground">登录后特征</p>
+        <p className="mt-1 text-muted-foreground">
+          标准 Sub2API 登录接口是 <span className="font-mono">/api/v1/auth/login</span>，成功后返回 <span className="font-mono">access_token</span>，前端保存为 <span className="font-mono">auth_token</span>，后续请求头为 <span className="font-mono">Authorization: Bearer ...</span>。
+        </p>
         <p className="mt-2 text-[11px] text-muted-foreground">
-          也可以在 Network 标签里找任意接口的 <span className="font-mono">Authorization</span> 头，去掉 <span className="font-mono">Bearer </span> 前缀。
+          也可以在 Network 标签里找任意已登录接口的 <span className="font-mono">Authorization</span> 头，去掉 <span className="font-mono">Bearer </span> 前缀。
         </p>
       </PopoverContent>
     </Popover>

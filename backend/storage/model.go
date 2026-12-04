@@ -41,6 +41,7 @@ type Channel struct {
 	Username            string         `gorm:"size:256;not null" json:"username"`
 	PasswordCipher      string         `gorm:"size:4096;not null" json:"-"`
 	CredentialMode      CredentialMode `gorm:"size:16;not null;default:'password'" json:"credential_mode"`
+	LoginExtraParams    string         `gorm:"type:text" json:"login_extra_params"`
 	TurnstileEnabled    bool           `gorm:"default:false" json:"turnstile_enabled"`
 	IgnoreAnnouncements bool           `gorm:"default:false" json:"ignore_announcements"`
 	SubscriptionEnabled bool           `gorm:"default:false" json:"subscription_enabled"`
