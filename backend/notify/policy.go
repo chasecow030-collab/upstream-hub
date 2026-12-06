@@ -82,9 +82,9 @@ func BuildRateBatchMessage(channel *storage.Channel, event storage.NotificationE
 				Event:     storage.EventRateAdded,
 				ChannelID: channel.ID,
 				ModelName: c.GroupName,
-				Subject:   fmt.Sprintf("【分组新增提醒】%s · %s", channel.Name, c.GroupName),
+				Subject:   fmt.Sprintf("🆕【分组新增提醒】%s · %s", channel.Name, c.GroupName),
 				Body: fmt.Sprintf(
-					"渠道：%s\n新增分组：%s\n倍率：%g\n发现时间：%s",
+					"📡 渠道：%s\n🆕 新增分组：%s\n📈 倍率：%g\n🕒 发现时间：%s",
 					channel.Name, c.GroupName, c.NewRatio, now.Format("2006-01-02 15:04"),
 				),
 			}
@@ -94,9 +94,9 @@ func BuildRateBatchMessage(channel *storage.Channel, event storage.NotificationE
 				Event:     storage.EventRateRemoved,
 				ChannelID: channel.ID,
 				ModelName: c.GroupName,
-				Subject:   fmt.Sprintf("【分组删除提醒】%s · %s", channel.Name, c.GroupName),
+				Subject:   fmt.Sprintf("🗑️【分组删除提醒】%s · %s", channel.Name, c.GroupName),
 				Body: fmt.Sprintf(
-					"渠道：%s\n删除分组：%s\n原倍率：%g\n发现时间：%s",
+					"📡 渠道：%s\n🗑️ 删除分组：%s\n📉 原倍率：%g\n🕒 发现时间：%s",
 					channel.Name, c.GroupName, c.OldRatio, now.Format("2006-01-02 15:04"),
 				),
 			}
@@ -105,9 +105,9 @@ func BuildRateBatchMessage(channel *storage.Channel, event storage.NotificationE
 			Event:     storage.EventRateChanged,
 			ChannelID: channel.ID,
 			ModelName: c.GroupName,
-			Subject:   fmt.Sprintf("【倍率变化提醒】%s · %s", channel.Name, c.GroupName),
+			Subject:   fmt.Sprintf("📈【倍率变化提醒】%s · %s", channel.Name, c.GroupName),
 			Body: fmt.Sprintf(
-				"渠道：%s\n分组倍率：%s 由 %g %s至 %g\n变化时间：%s",
+				"📡 渠道：%s\n📈 分组倍率：%s 由 %g %s至 %g\n🕒 变化时间：%s",
 				channel.Name, c.GroupName, c.OldRatio, arrowFor(c.OldRatio, c.NewRatio), c.NewRatio,
 				now.Format("2006-01-02 15:04"),
 			),
@@ -118,38 +118,38 @@ func BuildRateBatchMessage(channel *storage.Channel, event storage.NotificationE
 	var b strings.Builder
 	switch event {
 	case storage.EventRateAdded:
-		fmt.Fprintf(&b, "渠道：%s\n共 %d 个新增分组：\n", channel.Name, len(changes))
+		fmt.Fprintf(&b, "📡 渠道：%s\n🆕 共 %d 个新增分组：\n", channel.Name, len(changes))
 		for _, c := range changes {
-			fmt.Fprintf(&b, "  · %s：倍率 %g\n", c.GroupName, c.NewRatio)
+			fmt.Fprintf(&b, "\n  🆕 %s\n  倍率：%g\n", c.GroupName, c.NewRatio)
 		}
-		fmt.Fprintf(&b, "时间：%s", now.Format("2006-01-02 15:04"))
+		fmt.Fprintf(&b, "\n🕒 时间：%s", now.Format("2006-01-02 15:04"))
 		return Message{
 			Event:     storage.EventRateAdded,
 			ChannelID: channel.ID,
 			ModelName: "",
-			Subject:   fmt.Sprintf("【分组新增提醒】%s · %d 个分组", channel.Name, len(changes)),
+			Subject:   fmt.Sprintf("🆕【分组新增提醒】%s · %d 个分组", channel.Name, len(changes)),
 			Body:      b.String(),
 		}
 	case storage.EventRateRemoved:
-		fmt.Fprintf(&b, "渠道：%s\n共 %d 个删除分组：\n", channel.Name, len(changes))
+		fmt.Fprintf(&b, "📡 渠道：%s\n🗑️ 共 %d 个删除分组：\n", channel.Name, len(changes))
 		for _, c := range changes {
-			fmt.Fprintf(&b, "  · %s：原倍率 %g\n", c.GroupName, c.OldRatio)
+			fmt.Fprintf(&b, "\n  🗑️ %s\n  原倍率：%g\n", c.GroupName, c.OldRatio)
 		}
-		fmt.Fprintf(&b, "时间：%s", now.Format("2006-01-02 15:04"))
+		fmt.Fprintf(&b, "\n🕒 时间：%s", now.Format("2006-01-02 15:04"))
 		return Message{
 			Event:     storage.EventRateRemoved,
 			ChannelID: channel.ID,
 			ModelName: "",
-			Subject:   fmt.Sprintf("【分组删除提醒】%s · %d 个分组", channel.Name, len(changes)),
+			Subject:   fmt.Sprintf("🗑️【分组删除提醒】%s · %d 个分组", channel.Name, len(changes)),
 			Body:      b.String(),
 		}
 	default:
-		fmt.Fprintf(&b, "渠道：%s\n共 %d 个分组倍率变化：\n", channel.Name, len(changes))
+		fmt.Fprintf(&b, "📡 渠道：%s\n📈 共 %d 个分组倍率变化：\n", channel.Name, len(changes))
 		for _, c := range changes {
-			fmt.Fprintf(&b, "  · %s：%g %s至 %g\n",
+			fmt.Fprintf(&b, "\n  📈 %s\n  倍率：%g %s至 %g\n",
 				c.GroupName, c.OldRatio, arrowFor(c.OldRatio, c.NewRatio), c.NewRatio)
 		}
-		fmt.Fprintf(&b, "时间：%s", now.Format("2006-01-02 15:04"))
+		fmt.Fprintf(&b, "\n🕒 时间：%s", now.Format("2006-01-02 15:04"))
 	}
 
 	// ModelName 在合并消息里没有单一值；填空，订阅过滤改在 Dispatcher 里按"先按订阅切片再合并"处理。
@@ -157,7 +157,7 @@ func BuildRateBatchMessage(channel *storage.Channel, event storage.NotificationE
 		Event:     storage.EventRateChanged,
 		ChannelID: channel.ID,
 		ModelName: "",
-		Subject:   fmt.Sprintf("【倍率变化提醒】%s · %d 个分组变动", channel.Name, len(changes)),
+		Subject:   fmt.Sprintf("📈【倍率变化提醒】%s · %d 个分组变动", channel.Name, len(changes)),
 		Body:      b.String(),
 	}
 }
@@ -169,20 +169,20 @@ func BuildRateStructureMessage(channel *storage.Channel, change RateStructureCha
 	}
 	now := time.Now()
 	var b strings.Builder
-	fmt.Fprintf(&b, "渠道：%s\n共 %d 个分组变动", channel.Name, total)
+	fmt.Fprintf(&b, "📡 渠道：%s\n🔔 共 %d 个分组变动", channel.Name, total)
 	if len(change.Added) > 0 {
-		fmt.Fprintf(&b, "\n\n新增 %d 个分组：\n", len(change.Added))
+		fmt.Fprintf(&b, "\n\n🆕 新增 %d 个分组：\n", len(change.Added))
 		for _, c := range change.Added {
-			fmt.Fprintf(&b, "  · %s：倍率 %g\n", c.GroupName, c.NewRatio)
+			fmt.Fprintf(&b, "\n  🆕 %s\n  倍率：%g\n", c.GroupName, c.NewRatio)
 		}
 	}
 	if len(change.Removed) > 0 {
-		fmt.Fprintf(&b, "\n删除 %d 个分组：\n", len(change.Removed))
+		fmt.Fprintf(&b, "\n🗑️ 删除 %d 个分组：\n", len(change.Removed))
 		for _, c := range change.Removed {
-			fmt.Fprintf(&b, "  · %s：原倍率 %g\n", c.GroupName, c.OldRatio)
+			fmt.Fprintf(&b, "\n  🗑️ %s\n  原倍率：%g\n", c.GroupName, c.OldRatio)
 		}
 	}
-	fmt.Fprintf(&b, "\n时间：%s", now.Format("2006-01-02 15:04"))
+	fmt.Fprintf(&b, "\n🕒 时间：%s", now.Format("2006-01-02 15:04"))
 
 	return Message{
 		Event:     storage.EventRateStructureChanged,

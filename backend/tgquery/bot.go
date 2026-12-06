@@ -151,7 +151,7 @@ func (b *bot) poll(ctx context.Context, offset *int64, log *slog.Logger) error {
 	return nil
 }
 
-const help = "主站查询\n/流水 或 /flow — 今日 API 消费与余额充值收款\n/rate 或 /倍率 — 分组倍率\n/status — 健康状态与原因\n/channelimage 或 /渠道图 — 最近 30 个时段的状态图\n可追加 90m、24h、7d、30d，例如 /status 7d。默认 24h。"
+const help = "📊 主站查询\n━━━━━━━━━━━━\n\n💰 /流水 或 /flow\n查询今日 API 消费与余额充值收款\n\n📈 /rate 或 /倍率\n查询分组倍率\n\n🩺 /status\n查询健康状态与原因\n\n🖼️ /channelimage 或 /渠道图\n查询最近 30 个时段的状态图\n\n⏱️ 可追加 90m、24h、7d、30d，例如 /status 7d。默认 24h。"
 
 func (b *bot) reply(ctx context.Context, text string) error {
 	parts := strings.Fields(text)
@@ -179,14 +179,14 @@ func (b *bot) reply(ctx context.Context, text string) error {
 		window = strings.ToLower(parts[1])
 	}
 	if len(parts) > 2 || !(window == "90m" || window == "24h" || window == "7d" || window == "30d") {
-		return b.send(ctx, "可用窗口为 90m、24h、7d、30d。例如 /status 7d。")
+		return b.send(ctx, "⚠️ 统计窗口无效\n━━━━━━━━━━━━\n可用窗口：90m、24h、7d、30d\n例如：/status 7d")
 	}
 	report, err := b.load(ctx, window)
 	if err != nil {
-		return b.send(ctx, "主站查询失败："+err.Error())
+		return b.send(ctx, "⚠️ 主站查询失败\n━━━━━━━━━━━━\n" + err.Error())
 	}
 	if len(report.Groups) == 0 {
-		return b.send(ctx, "当前没有启用的倍率分组。")
+		return b.send(ctx, "ℹ️ 当前没有启用的倍率分组。")
 	}
 	switch command {
 	case "/channelimage", "/渠道图":
@@ -195,33 +195,45 @@ func (b *bot) reply(ctx context.Context, text string) error {
 		}
 		return b.images(ctx, report.Groups, window)
 	}
-	var lines []string
-	lines = append(lines, "主站 · "+window)
+	var blocks []string
 	if report.Warning != "" {
-		lines = append(lines, report.Warning)
+		blocks = append(blocks, "⚠️ "+report.Warning)
 	}
 	for _, g := range report.Groups {
 		if command == "/status" {
-			line := fmt.Sprintf("%s · %s", g.Name, g.Health)
+			line := fmt.Sprintf("%s %s\n状态：%s", healthEmoji(g.Health), g.Name, g.Health)
 			if len(g.Reasons) > 0 {
-				line += " — " + strings.Join(g.Reasons, "；")
+				line += "\n原因：" + strings.Join(g.Reasons, "；")
 			}
 			if g.Cache != nil {
-				line += fmt.Sprintf(" · 缓存 %.1f%%", 100**g.Cache)
+				line += fmt.Sprintf("\n缓存命中率：%.1f%%", 100**g.Cache)
 			}
-			lines = append(lines, line)
+			blocks = append(blocks, line)
 		} else {
-			line := fmt.Sprintf("%s · %s · %g×", g.Name, g.Platform, g.Rate)
+			line := fmt.Sprintf("📈 %s\n平台：%s\n倍率：%g×", g.Name, g.Platform, g.Rate)
 			if g.Peak != nil {
-				line += fmt.Sprintf(" · 高峰 %g×", *g.Peak)
+				line += fmt.Sprintf("\n高峰倍率：%g×", *g.Peak)
 			}
 			if g.Markup != nil {
-				line += fmt.Sprintf(" · 动态 +%g×", *g.Markup)
+				line += fmt.Sprintf("\n动态加成：+%g×", *g.Markup)
 			}
-			lines = append(lines, line)
+			blocks = append(blocks, line)
 		}
 	}
-	return b.send(ctx, strings.Join(lines, "\n"))
+	return b.send(ctx, "📊 主站监控 · "+window+"\n━━━━━━━━━━━━\n\n"+strings.Join(blocks, "\n\n━━━━━━━━━━━━\n\n"))
+}
+
+func healthEmoji(health string) string {
+	switch health {
+	case "健康":
+		return "🟢"
+	case "警告":
+		return "🟡"
+	case "异常":
+		return "🔴"
+	default:
+		return "⚪"
+	}
 }
 func (b *bot) send(ctx context.Context, text string) error {
 	// Telegram limits text length. This also leaves room for surrogate pairs.
@@ -243,13 +255,13 @@ func (b *bot) send(ctx context.Context, text string) error {
 func (b *bot) images(ctx context.Context, groups []mainsite.Group, window string) error {
 	for start := 0; start < len(groups); start += 8 {
 		page := groups[start:min(start+8, len(groups))]
-		caption := fmt.Sprintf("主站 · %s · 第 %d/%d 页\n近 30 个时段，从左到右。绿：健康，黄：警告，红：异常，灰：无数据。", window, start/8+1, (len(groups)+7)/8)
+		caption := fmt.Sprintf("🖼️ 主站监控 · %s · 第 %d/%d 页\n━━━━━━━━━━━━\n近 30 个时段，从左到右。\n🟢 健康 · 🟡 警告 · 🔴 异常 · ⚪ 无数据。", window, start/8+1, (len(groups)+7)/8)
 		for i, g := range page {
 			name := []rune(g.Name)
 			if len(name) > 32 {
 				name = append(name[:31], '…')
 			}
-			caption += fmt.Sprintf("\n%d. %s · %s", i+1, string(name), g.Health)
+			caption += fmt.Sprintf("\n\n%d. %s %s\n状态：%s", i+1, healthEmoji(g.Health), string(name), g.Health)
 		}
 		var buf bytes.Buffer
 		w := multipart.NewWriter(&buf)
