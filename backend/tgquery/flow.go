@@ -49,7 +49,7 @@ func dailyFlow(ctx context.Context, now time.Time) string {
 	if err != nil {
 		receipts = "暂不可用（" + err.Error() + "）"
 	}
-	return fmt.Sprintf("主站流水 · %s（北京时间）\nAPI 实际扣费：%s\n余额充值收款（退款前）：%s", date, usageText, receipts)
+	return fmt.Sprintf("💰 主站流水 · %s（北京时间）\n━━━━━━━━━━━━\n\n💸 API 实际扣费：%s\n\n💳 余额充值收款（退款前）：%s", date, usageText, receipts)
 }
 
 func (s flowSource) read(ctx context.Context, path, scope string, dst any) error {
