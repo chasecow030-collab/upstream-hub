@@ -16,7 +16,10 @@ func TestUserMatrix(t *testing.T) {
 	t.Setenv("MAIN_SITE_URL", "https://example.invalid")
 	t.Setenv("MAIN_SITE_ADMIN_KEY", "group-key")
 	t.Setenv("MAIN_SITE_JWT", "old-admin-session")
-	t.Setenv("MAIN_SITE_USER_JWT", "user-session")
+	t.Setenv("MAIN_SITE_USER_JWT", "expired-manual-token")
+	t.Setenv("MAIN_SITE_USERNAME", "monitor@example.invalid")
+	t.Setenv("MAIN_SITE_PASSWORD", "monitor-password")
+	resetUserSession(t)
 	previous := client
 	t.Cleanup(func() { client = previous })
 	matrixStatus := 200
@@ -24,6 +27,8 @@ func TestUserMatrix(t *testing.T) {
 		var body string
 		status := 200
 		switch r.URL.Path {
+		case "/api/v1/auth/login":
+			body = `{"code":0,"data":{"access_token":"user-session","expires_in":3600}}`
 		case "/api/v1/admin/groups/all":
 			if r.Header.Get("x-api-key") != "group-key" || r.Header.Get("Authorization") != "" {
 				t.Fatal("incorrect group credentials")

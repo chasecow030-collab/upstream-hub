@@ -42,10 +42,12 @@ func Load(ctx context.Context, window string) (Report, error) {
 	base := strings.TrimRight(strings.TrimSpace(os.Getenv("MAIN_SITE_URL")), "/")
 	key := strings.TrimSpace(os.Getenv("MAIN_SITE_ADMIN_KEY"))
 	jwt := strings.TrimSpace(os.Getenv("MAIN_SITE_JWT"))
-	userJWT, userMode := os.LookupEnv("MAIN_SITE_USER_JWT")
-	userJWT = strings.TrimSpace(userJWT)
-	if userMode && (userJWT == "" || key == "") {
-		return report, errors.New("用户侧监控需要主站分组读取 Key 和普通账号登录凭据")
+	username := strings.TrimSpace(os.Getenv("MAIN_SITE_USERNAME"))
+	password := os.Getenv("MAIN_SITE_PASSWORD")
+	_, legacyUserMode := os.LookupEnv("MAIN_SITE_USER_JWT")
+	userMode := username != "" || password != "" || legacyUserMode
+	if userMode && (username == "" || password == "" || key == "") {
+		return report, errors.New("请配置 MAIN_SITE_USERNAME、MAIN_SITE_PASSWORD 和主站分组读取 Key；普通账号监控已改用账号密码自动登录")
 	}
 	uri, err := url.Parse(base)
 	if err != nil || uri.Hostname() == "" || uri.User != nil || uri.RawQuery != "" || uri.Fragment != "" || (uri.Scheme != "https" && uri.Scheme != "http") || (key == "" && jwt == "") {
@@ -63,11 +65,13 @@ func Load(ctx context.Context, window string) (Report, error) {
 		monitorKey = ""
 	}
 	monitorPath := "/api/v1/admin/channel-monitor-v2/matrix"
+	var rows []object
 	if userMode {
 		monitorPath = "/api/v1/channel-monitor-v2/matrix"
-		monitorKey, jwt = "", userJWT
+		rows, err = readUserMatrix(ctx, base, username, password, window)
+	} else {
+		rows, err = read(ctx, base+monitorPath+"?group_by=platform_group&range="+window, monitorKey, jwt, "items", "result", "matrix")
 	}
-	rows, err := read(ctx, base+monitorPath+"?group_by=platform_group&range="+window, monitorKey, jwt, "items", "result", "matrix")
 	if err != nil {
 		if userMode {
 			return report, fmt.Errorf("普通账号读取渠道监控失败：%w", err)
@@ -215,9 +219,9 @@ func read(ctx context.Context, endpoint, key, jwt string, keys ...string) ([]obj
 	}
 	if resp.StatusCode != 200 {
 		if detail := responseErrorDetail(b); detail != "" {
-			return nil, fmt.Errorf("主站 HTTP %d（%s）", resp.StatusCode, detail)
+			return nil, &statusError{code: resp.StatusCode, detail: detail}
 		}
-		return nil, fmt.Errorf("主站 HTTP %d", resp.StatusCode)
+		return nil, &statusError{code: resp.StatusCode}
 	}
 	var payload any
 	dec := json.NewDecoder(strings.NewReader(string(b)))
