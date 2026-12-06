@@ -1032,6 +1032,8 @@ MIT
 
 ## 主站监控与网页升级
 
-Hub 使用 MAIN_SITE_URL 和受限 MAIN_SITE_ADMIN_KEY 读取分组倍率。配置 MAIN_SITE_USER_JWT 后，健康状态取自普通账号有权查看的分组。Telegram 查询使用 TG_QUERY_TOKEN 和 TG_QUERY_CHAT_ID。
+Hub 使用 `MAIN_SITE_URL` 和受限 `MAIN_SITE_ADMIN_KEY` 读取分组倍率。配置 `MAIN_SITE_USERNAME`（主站普通账号邮箱）和 `MAIN_SITE_PASSWORD` 后，后端自动登录并读取该账号有权查看的分组健康状态。会话在服务端内存中复用，到期前自动重新登录；遇到 HTTP 401 时重新登录并仅重试一次。网页和 Telegram 查询共用此逻辑，不需要手动复制 Token。
+
+`MAIN_SITE_USER_JWT` 已停用：旧部署必须补齐账号密码，不能仅保留旧 Token。密码错误、二次验证或登录验证失败时会明确报错，不会回退使用管理员身份读取监控。配置及旧部署迁移见 [主站账号密码配置](docs/main-site-login.md)。Telegram 查询使用 `TG_QUERY_TOKEN` 和 `TG_QUERY_CHAT_ID`。
 
 首次接入网页升级见 [安装说明](deploy/online-update/README.md)。
