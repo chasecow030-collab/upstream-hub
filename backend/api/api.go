@@ -105,6 +105,28 @@ func Register(r *gin.Engine, d *Deps) {
 			}
 			c.JSON(http.StatusOK, report)
 		})
+		api.GET("/main-site/accounts", func(c *gin.Context) {
+			c.Header("Cache-Control", "no-store")
+			snapshot, err := mainsite.LoadAccounts(c.Request.Context(), c.GetString("authSubject") != "")
+			if err != nil {
+				fail(c, http.StatusBadGateway, err)
+				return
+			}
+			c.JSON(http.StatusOK, snapshot)
+		})
+		api.GET("/main-site/account-quotas", func(c *gin.Context) {
+			c.Header("Cache-Control", "no-store")
+			if c.GetString("authSubject") == "" {
+				c.JSON(http.StatusForbidden, gin.H{"error": "请先登录 Hub 查看账号额度"})
+				return
+			}
+			quotas, err := mainsite.LoadQuotas(c.Request.Context())
+			if err != nil {
+				fail(c, http.StatusBadGateway, err)
+				return
+			}
+			c.JSON(http.StatusOK, quotas)
+		})
 		registerSettings(api, d)
 	}
 

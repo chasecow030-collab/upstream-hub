@@ -1,3 +1,4 @@
+/* Lucian UX/UI Prompt #006 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#006 */
 import * as React from 'react'
 import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
@@ -41,6 +42,7 @@ function Button({
   variant,
   size,
   asChild = false,
+  onPointerDown,
   ...props
 }: React.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
@@ -51,7 +53,16 @@ function Button({
   return (
     <Comp
       data-slot="button"
+      data-ux-button={variant ?? 'default'}
       className={cn(buttonVariants({ variant, size, className }))}
+      onPointerDown={(event: React.PointerEvent<HTMLButtonElement>) => {
+        onPointerDown?.(event)
+        if (event.defaultPrevented || event.button !== 0 || variant === 'link') return
+        const button = event.currentTarget
+        const bounds = button.getBoundingClientRect()
+        button.style.setProperty('--ink-x', `${event.clientX - bounds.left}px`)
+        button.style.setProperty('--ink-y', `${event.clientY - bounds.top}px`)
+      }}
       {...props}
     />
   )

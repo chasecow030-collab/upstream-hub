@@ -651,6 +651,8 @@ export function ChannelRechargeDialog({
                   <button
                     key={plan.id}
                     type="button"
+                    aria-pressed={subscriptionPlanID === plan.id}
+                    data-ux-plan=""
                     onClick={() => setSubscriptionPlanID(plan.id)}
                     disabled={submitting}
                     className={cn(

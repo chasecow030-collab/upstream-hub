@@ -78,7 +78,7 @@ const statusMap: Record<Status, { label: string; cls: string }> = {
 
 function StatTile({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex h-16 min-w-0 flex-col justify-between rounded-md border border-border bg-muted/20 px-2.5 py-2">
+    <div className="ux-tile flex h-16 min-w-0 flex-col justify-between rounded-md border border-border bg-muted/20 px-2.5 py-2">
       <span className="text-[10px] leading-none text-muted-foreground">{label}</span>
       <div className="min-w-0 overflow-hidden text-[13px] font-semibold leading-tight text-foreground">
         {typeof children === "string" ? <span className="block truncate">{children}</span> : children}
@@ -514,7 +514,7 @@ export function ChannelCards() {
   }
 
   return (
-    <section>
+    <section className="ux-channels">
       <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-baseline gap-3">
           <h2 className="text-base font-semibold text-foreground">{"渠道"}</h2>
@@ -529,6 +529,7 @@ export function ChannelCards() {
             size="sm"
             className="gap-1.5 text-xs"
             disabled={anySyncRunning}
+            aria-busy={bulkSync.running}
             onClick={() => void startBulkSync()}
           >
             <RefreshCw className={cn("size-3.5", bulkSync.running && "animate-spin")} />
@@ -574,7 +575,7 @@ export function ChannelCards() {
               const status = statusOf(c)
               const meta = statusMap[status]
               return (
-                <Card key={c.id} className="flex flex-col gap-0 border border-border p-3 shadow-none sm:p-4">
+                <Card key={c.id} className="u420-t flex flex-col gap-0 border border-border p-3 shadow-none sm:p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <span className="truncate text-sm font-semibold text-foreground">{c.name}</span>
@@ -801,13 +802,14 @@ export function ChannelCards() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="u449-nav flex flex-wrap items-center gap-1.5">
                 <Button
                   variant="outline"
                   size="sm"
                   className="h-8 px-2 text-xs"
                   disabled={pageSizeAll || currentPage <= 1}
                   onClick={() => setPage(1)}
+                  aria-label="首页"
                 >
                   <ChevronsLeft className="size-3.5" />
                   <span className="hidden sm:inline">{"首页"}</span>
@@ -829,6 +831,7 @@ export function ChannelCards() {
                   pagerNumbers.map((pageNumber) => (
                     <Button
                       key={pageNumber}
+                      aria-current={pageNumber === currentPage ? "page" : undefined}
                       variant={pageNumber === currentPage ? "default" : "outline"}
                       size="sm"
                       className="h-8 min-w-8 px-2 text-xs"
@@ -853,6 +856,7 @@ export function ChannelCards() {
                   className="h-8 px-2 text-xs"
                   disabled={pageSizeAll || currentPage >= totalPages}
                   onClick={() => setPage(totalPages)}
+                  aria-label="末页"
                 >
                   <span className="hidden sm:inline">{"末页"}</span>
                   <ChevronsRight className="size-3.5" />

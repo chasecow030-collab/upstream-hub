@@ -44,7 +44,10 @@ export function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <Card className="w-full max-w-sm">
         <CardHeader className="space-y-1.5">
-          <CardTitle className="text-2xl">{appTitle}</CardTitle>
+          <CardTitle className="hub-login-title text-2xl">
+            <span className="hub-symbol" aria-hidden="true" />
+            {appTitle}
+          </CardTitle>
           <CardDescription>登录后台，监控渠道余额和倍率。</CardDescription>
         </CardHeader>
         <CardContent>

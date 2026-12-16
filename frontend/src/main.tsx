@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
-import '@fontsource-variable/geist'
+import '@chinese-fonts/syst/dist/SourceHanSerifCN/result.css'
 import '@fontsource-variable/geist-mono'
 import { ThemeProvider } from '@/components/theme-provider'
 import { AuthProvider } from '@/lib/auth-context'

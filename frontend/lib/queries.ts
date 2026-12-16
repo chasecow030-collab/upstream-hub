@@ -11,6 +11,7 @@ import type {
   ChannelPage,
   CostTrendPoint,
   DashboardSummary,
+  MainSiteAccounts,
   NotificationChannel,
   NotificationLog,
   NotificationLogPage,
@@ -20,6 +21,32 @@ import type {
   SystemConfigResponse,
   UpstreamAnnouncementPage,
 } from "@/lib/api-types"
+
+// Keep private account names out of the module-wide response cache.
+export function useMainSiteAccounts() {
+  const tick = useRefreshTick()
+  const [retry, setRetry] = useState(0)
+  const [data, setData] = useState<MainSiteAccounts | null>(null)
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    const ctl = new AbortController()
+    setError("")
+    apiFetch<MainSiteAccounts>("/main-site/accounts", { signal: ctl.signal, cache: "no-store" })
+      .then(snapshot => { if (!ctl.signal.aborted) setData(snapshot) })
+      .catch((reason: Error) => {
+        if (!ctl.signal.aborted) {
+          setData(null)
+          setError(reason.message || "账号读取失败")
+        }
+      })
+    return () => ctl.abort()
+  }, [tick, retry])
+
+  return { data, error, refetch: () => setRetry(n => n + 1) }
+}
+
+export type MainSiteAccountQuery = ReturnType<typeof useMainSiteAccounts>
 
 export interface QueryState<T> {
   data: T | null

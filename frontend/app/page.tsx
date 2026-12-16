@@ -4,11 +4,13 @@ import { MultiplierChanges } from "@/components/monitor/multiplier-changes"
 import { ChannelCards } from "@/components/monitor/channel-cards"
 import { MainSiteMonitor } from "@/components/monitor/main-site-monitor"
 import { BottomPanels } from "@/components/monitor/bottom-panels"
+import { useMainSiteAccounts } from "@/lib/queries"
 
 export default function Page() {
+  const accounts = useMainSiteAccounts()
   return (
     <>
-      <KpiRow />
+      <KpiRow accounts={accounts} />
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-5">
         <div className="lg:col-span-3">
@@ -21,7 +23,7 @@ export default function Page() {
 
       <ChannelCards />
 
-      <MainSiteMonitor />
+      <MainSiteMonitor accounts={accounts} />
 
       <BottomPanels />
     </>

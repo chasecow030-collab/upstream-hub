@@ -1,6 +1,8 @@
+/* Lucian UX/UI Prompt #096 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#096 */
 "use client"
 
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid } from "recharts"
+import { useId } from "react"
+import { Area, Line, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid } from "recharts"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { useBalanceTrend, useCostTrend, useDashboardSummary } from "@/lib/queries"
@@ -67,6 +69,7 @@ function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: 
 
 export function BalanceOverview() {
   const isMobile = useIsMobile()
+  const gradientId = useId().replace(/:/g, "")
   const trend = useBalanceTrend(7)
   const costTrend = useCostTrend(7)
   const summary = useDashboardSummary()
@@ -102,13 +105,13 @@ export function BalanceOverview() {
   const costMax = data.length > 0 ? niceCeil(Math.max(...costValues)) : 10
   const isLoading = trend.loading || costTrend.loading
   const chartMargin = isMobile
-    ? { top: 6, right: 4, left: -18, bottom: 0 }
+    ? { top: 6, right: 23, left: 0, bottom: 0 }
     : { top: 8, right: 12, left: 0, bottom: 0 }
-  const dot = isMobile ? false : { r: 4, fill: "var(--background)", strokeWidth: 2 }
+  const dot = isMobile ? false : { r: 4, fill: "var(--card)", strokeWidth: 2 }
   const activeDot = isMobile ? { r: 4, strokeWidth: 0 } : { r: 5, strokeWidth: 0 }
 
   return (
-    <Card className="border border-border shadow-none lg:h-100">
+    <Card className="u096 border border-border shadow-none lg:h-100">
       <CardHeader className="flex shrink-0 flex-row items-center justify-between px-4 pb-2 sm:px-6">
         <CardTitle className="text-base font-semibold">{"余额概览"}</CardTitle>
         <span className="text-xs text-muted-foreground">{"最近 7 天"}</span>
@@ -135,7 +138,13 @@ export function BalanceOverview() {
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={data} margin={chartMargin}>
+              <ComposedChart data={data} margin={chartMargin}>
+                <defs>
+                  <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="var(--brand)" stopOpacity={0.22} />
+                    <stop offset="100%" stopColor="var(--brand)" stopOpacity={0.015} />
+                  </linearGradient>
+                </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis
                   dataKey="day"
@@ -165,11 +174,14 @@ export function BalanceOverview() {
                   domain={[0, costMax]}
                 />
                 <Tooltip content={<ChartTooltip />} cursor={{ stroke: "var(--border)", strokeDasharray: "4 4" }} />
-                <Line
+                <Area
+                  fill={`url(#${gradientId})`}
+                  fillOpacity={1}
+                  baseValue={0}
                   type="monotone"
                   dataKey="balance"
                   stroke="var(--brand)"
-                  strokeWidth={2}
+                  strokeWidth={2.6}
                   dot={dot}
                   activeDot={{ ...activeDot, fill: "var(--brand)" }}
                 />
@@ -183,7 +195,7 @@ export function BalanceOverview() {
                   dot={dot}
                   activeDot={{ ...activeDot, fill: "var(--warning)" }}
                 />
-              </LineChart>
+              </ComposedChart>
             </ResponsiveContainer>
           )}
         </div>

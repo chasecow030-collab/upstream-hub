@@ -17,7 +17,45 @@ import (
 )
 
 type object = map[string]any
+// Period adds detail for the Hub status bars. History remains the compact
+// list of health labels used by the Telegram chart.
+type Period struct {
+	Start        *time.Time `json:"start,omitempty"`
+	Availability *float64   `json:"availability"`
+	Reasons      []string   `json:"reasons,omitempty"`
+}
+
+func periodDetails(bucket object, state string, userMode bool) Period {
+	health, metrics := obj(bucket["health"]), obj(bucket["metrics"])
+	var period Period
+	raw := str(bucket, "start", "start_at", "start_time", "bucket_start")
+	if start, err := time.Parse(time.RFC3339, raw); err == nil && !start.IsZero() {
+		period.Start = &start
+	}
+	// In user mode request counts can be redacted. Follow the same
+	// sample visibility rules as the overall group metrics.
+	if !userMode && number(0, metrics["request_count"]) <= 0 {
+		return period
+	}
+	if e := fraction(metrics["error_rate"]); e != nil && (!userMode || label(str(health, "error_rate")) != "无数据") {
+		availability := 1 - *e
+		period.Availability = &availability
+	}
+	if state == "警告" || state == "异常" {
+		for _, dimension := range []struct{ key, name string }{
+			{"error_rate", "请求错误率"}, {"ttft", "首 token 延迟"}, {"cache", "缓存命中率"},
+		} {
+			grade := label(str(health, dimension.key))
+			if grade == "警告" || grade == "异常" {
+				period.Reasons = append(period.Reasons, dimension.name+grade)
+			}
+		}
+	}
+	return period
+}
+
 type Group struct {
+	ID           string   `json:"id,omitempty"`
 	Name         string   `json:"name"`
 	Platform     string   `json:"platform"`
 	Rate         float64  `json:"rate"`
@@ -29,6 +67,7 @@ type Group struct {
 	Latency      *float64 `json:"latency"`
 	Reasons      []string `json:"reasons,omitempty"`
 	History      []string `json:"history"`
+	Periods      []Period `json:"periods,omitempty"`
 }
 type Report struct {
 	Groups  []Group `json:"groups"`
@@ -37,11 +76,20 @@ type Report struct {
 
 var client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
 
+func adminConfig() (base, key, jwt string, err error) {
+	base = strings.TrimRight(strings.TrimSpace(os.Getenv("MAIN_SITE_URL")), "/")
+	key = strings.TrimSpace(os.Getenv("MAIN_SITE_ADMIN_KEY"))
+	jwt = strings.TrimSpace(os.Getenv("MAIN_SITE_JWT"))
+	uri, err := url.Parse(base)
+	if err != nil || uri.Hostname() == "" || uri.User != nil || uri.RawQuery != "" || uri.Fragment != "" || (uri.Scheme != "https" && uri.Scheme != "http") || (key == "" && jwt == "") {
+		return "", "", "", errors.New("请在 Hub 服务端配置主站地址和管理员凭据")
+	}
+	return base, key, jwt, nil
+}
+
 func Load(ctx context.Context, window string) (Report, error) {
 	report := Report{Groups: []Group{}}
-	base := strings.TrimRight(strings.TrimSpace(os.Getenv("MAIN_SITE_URL")), "/")
-	key := strings.TrimSpace(os.Getenv("MAIN_SITE_ADMIN_KEY"))
-	jwt := strings.TrimSpace(os.Getenv("MAIN_SITE_JWT"))
+	base, key, jwt, err := adminConfig()
 	username := strings.TrimSpace(os.Getenv("MAIN_SITE_USERNAME"))
 	password := os.Getenv("MAIN_SITE_PASSWORD")
 	_, legacyUserMode := os.LookupEnv("MAIN_SITE_USER_JWT")
@@ -49,9 +97,8 @@ func Load(ctx context.Context, window string) (Report, error) {
 	if userMode && (username == "" || password == "" || key == "") {
 		return report, errors.New("请配置 MAIN_SITE_USERNAME、MAIN_SITE_PASSWORD 和主站分组读取 Key；普通账号监控已改用账号密码自动登录")
 	}
-	uri, err := url.Parse(base)
-	if err != nil || uri.Hostname() == "" || uri.User != nil || uri.RawQuery != "" || uri.Fragment != "" || (uri.Scheme != "https" && uri.Scheme != "http") || (key == "" && jwt == "") {
-		return report, errors.New("请在 Hub 服务端配置主站地址和管理员凭据")
+	if err != nil {
+		return report, err
 	}
 	if window != "90m" && window != "24h" && window != "7d" && window != "30d" {
 		return report, errors.New("统计窗口无效")
@@ -103,7 +150,7 @@ func Load(ctx context.Context, window string) (Report, error) {
 		if row == nil {
 			row = byName[[2]string{platform, name}]
 		}
-		entry := Group{Name: name, Platform: platform, Rate: *rate, Health: "无数据", History: []string{}}
+		entry := Group{ID: id, Name: name, Platform: platform, Rate: *rate, Health: "无数据", History: []string{}}
 		if enabled(g["peak_rate_enabled"]) {
 			entry.Peak = num(g["peak_rate_multiplier"])
 		}
@@ -146,6 +193,7 @@ func Load(ctx context.Context, window string) (Report, error) {
 				state = label(str(obj(bucket["health"]), "overall"))
 			}
 			entry.History = append(entry.History, state)
+			entry.Periods = append(entry.Periods, periodDetails(bucket, state, userMode))
 		}
 		report.Groups = append(report.Groups, entry)
 	}
@@ -196,7 +244,7 @@ func healthReasons(row, health, metrics object, entry Group, userMode bool) []st
 	return []string{"主站给出了整体评级，未返回具体异常指标"}
 }
 
-func read(ctx context.Context, endpoint, key, jwt string, keys ...string) ([]object, error) {
+func get(ctx context.Context, endpoint, key, jwt string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, errors.New("地址无效")
@@ -210,6 +258,14 @@ func read(ctx context.Context, endpoint, key, jwt string, keys ...string) ([]obj
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, errors.New("请求失败或超时")
+	}
+	return resp, nil
+}
+
+func read(ctx context.Context, endpoint, key, jwt string, keys ...string) ([]object, error) {
+	resp, err := get(ctx, endpoint, key, jwt)
+	if err != nil {
+		return nil, err
 	}
 	defer resp.Body.Close()
 	const limit = 16 << 20

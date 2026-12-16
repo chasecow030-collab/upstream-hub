@@ -302,10 +302,11 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
           {/* 凭据类型 toggle */}
           <div className="space-y-1.5">
             <Label>凭据类型</Label>
-            <div className="grid grid-cols-1 gap-2 rounded-lg border border-border p-1 sm:grid-cols-2">
+            <div className="ux-modes grid grid-cols-1 sm:grid-cols-2">
               <button
                 type="button"
                 disabled={submitting}
+                aria-pressed={!isTokenMode}
                 onClick={() => setForm({ ...form, credential_mode: "password" })}
                 className={cn(
                   "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
@@ -319,6 +320,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
               <button
                 type="button"
                 disabled={submitting}
+                aria-pressed={isTokenMode}
                 onClick={() => setForm({ ...form, credential_mode: "token" })}
                 className={cn(
                   "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",

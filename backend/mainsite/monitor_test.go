@@ -59,3 +59,24 @@ func TestUserMatrix(t *testing.T) {
 		t.Fatal("expired user session exposed groups")
 	}
 }
+
+func TestPeriodDetails(t *testing.T) {
+	bucket := object{
+		"start":   "2026-12-16T08:00:00Z",
+		"health":  object{"overall": "warning", "ttft": "warning", "error_rate": "healthy"},
+		"metrics": object{"request_count": "0", "error_rate": "0.125"},
+	}
+	p := periodDetails(bucket, "警告", true)
+	if p.Start == nil || p.Availability == nil || *p.Availability != 0.875 || len(p.Reasons) != 1 || p.Reasons[0] != "首 token 延迟警告" {
+		t.Fatalf("unexpected user period %+v", p)
+	}
+	if periodDetails(bucket, "无数据", false).Availability != nil {
+		t.Error("no samples must not produce an availability")
+	}
+	bucket["health"] = object{"overall": "warning"}
+	bucket["start"] = "private"
+	p = periodDetails(bucket, "警告", true)
+	if p.Start != nil || p.Availability != nil || len(p.Reasons) != 0 {
+		t.Fatalf("unexpected data without a health grade %+v", p)
+	}
+}

@@ -1,9 +1,9 @@
+/* Lucian UX/UI Prompt #426, #420 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#426 */
 "use client"
 
-import { ArrowUpRight, DollarSign, MessageSquare, Wallet } from "lucide-react"
-import { Card } from "@/components/ui/card"
+import { UsersRound, ArrowUpRight, DollarSign, Activity, Wallet, ChartNoAxesCombined } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { useDashboardSummary, useRateChanges } from "@/lib/queries"
+import { type MainSiteAccountQuery, useDashboardSummary, useRateChanges } from "@/lib/queries"
 import { money } from "@/lib/format"
 import type { LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
@@ -12,8 +12,6 @@ interface Kpi {
   label: string
   value: ReactNode
   icon: LucideIcon
-  iconBg: string
-  iconColor: string
   footer: ReactNode
 }
 
@@ -23,7 +21,8 @@ function countTodayChanges(changes: { changed_at: string }[]) {
   return changes.filter((c) => new Date(c.changed_at) >= startOfDay).length
 }
 
-export function KpiRow() {
+export function KpiRow({ accounts }: { accounts: MainSiteAccountQuery }) {
+  const counts = accounts.data
   const summary = useDashboardSummary()
   const recentChanges = useRateChanges(1, 100)
 
@@ -43,8 +42,6 @@ export function KpiRow() {
       label: "总余额",
       value: money(totalBalance),
       icon: DollarSign,
-      iconBg: "bg-brand/10",
-      iconColor: "text-brand",
       footer: lowest ? (
         <span className="text-muted-foreground">
           {"最低："}
@@ -60,8 +57,6 @@ export function KpiRow() {
       label: "今日总消费",
       value: money(todayTotalCost),
       icon: Wallet,
-      iconBg: "bg-warning/10",
-      iconColor: "text-warning",
       footer: (
         <span className="text-muted-foreground">
           {todayTotalCost > 0 ? "按实际扣费统计" : "今日暂无消费"}
@@ -71,9 +66,7 @@ export function KpiRow() {
     {
       label: "累计消费",
       value: money(totalCost),
-      icon: DollarSign,
-      iconBg: "bg-brand/10",
-      iconColor: "text-brand",
+      icon: ChartNoAxesCombined,
       footer: (
         <span className="text-muted-foreground">
           {totalCost > 0 ? "全渠道累计实际扣费" : "暂无累计消费"}
@@ -89,9 +82,7 @@ export function KpiRow() {
           <span className="text-lg font-normal text-muted-foreground">{total}</span>
         </span>
       ),
-      icon: MessageSquare,
-      iconBg: "bg-success/10",
-      iconColor: "text-success",
+      icon: Activity,
       footer: (
         <span className="text-muted-foreground">
           <span className="text-success font-medium">{active} 健康</span>
@@ -112,8 +103,6 @@ export function KpiRow() {
         </span>
       ),
       icon: ArrowUpRight,
-      iconBg: "bg-danger/10",
-      iconColor: "text-danger",
       footer: (
         <span className="text-muted-foreground">
           {todayChangeCount > 0 ? `检测到 ${todayChangeCount} 次变动` : "今日无变动"}
@@ -123,22 +112,53 @@ export function KpiRow() {
   ]
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+    <ul className="hub-kpis u426-cd" aria-label="关键数据">
+      <li className="u426-c account-count">
+        <a href="#accountDetails" className="ux-kpi-label" title="跳转至 AstrBot 主站账号列表">
+          <span className="u420-ic"><UsersRound aria-hidden="true" /></span>
+          可用账号
+        </a>
+        <p className="u426-n" aria-live="polite" data-empty={counts?.available === 0 && counts.total > 0}>
+          {counts ? <>{counts.available}<span> / {counts.total}</span></> : "—"}
+        </p>
+        <small>{accounts.error ? "读取失败，查看详情" : !counts ? "正在读取…"
+          : counts.total === 0 ? "暂无账号" : counts.available === counts.total ? "全部可用"
+          : (counts.total - counts.available) + " 个暂不可用"}</small>
+      </li>
       {kpis.map((k) => (
-        <Card
-          key={k.label}
-          className="flex flex-row items-start justify-between gap-2 border border-border p-3 shadow-none sm:p-4"
-        >
-          <div className="flex min-w-0 flex-col">
-            <span className="text-xs text-muted-foreground">{k.label}</span>
-            <p className="mt-1 text-xl font-bold tracking-tight text-foreground sm:text-2xl">{k.value}</p>
-            <p className="mt-1 min-w-0 text-xs">{k.footer}</p>
+        <li className="u426-c" key={k.label}>
+          <div className="ux-kpi-label">
+            <span className="u420-ic"><k.icon aria-hidden="true" /></span>
+            {k.label}
           </div>
-          <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl sm:size-10", k.iconBg)}>
-            <k.icon className={cn("size-5", k.iconColor)} />
-          </span>
-        </Card>
+          <p className="u426-n">
+            {typeof k.value === "string" ? <MetricNumber value={k.value} /> : k.value}
+          </p>
+          <small>{k.footer}</small>
+        </li>
       ))}
-    </div>
+    </ul>
+  )
+}
+
+// Keep the real amount accessible and selectable. Only the visual digits roll.
+function MetricNumber({ value }: { value: string }) {
+  return (
+    <>
+      <span className="sr-only">{value}</span>
+      <span aria-hidden="true" className="ux-digits">
+        {Array.from(value, (char, i) => {
+          if (!/[0-9]/.test(char)) return char
+          const before = (Number(char) + 9) % 10
+          return (
+            <span className="u426-col" key={i}>
+              <span key={char} data-before={before} style={{ animationDelay: `${i * 35}ms` }}>
+                {char}
+              </span>
+            </span>
+          )
+        })}
+      </span>
+    </>
   )
 }
