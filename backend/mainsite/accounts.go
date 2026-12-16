@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -14,9 +15,10 @@ import (
 // AccountSnapshot contains counts and, for authenticated Hub sessions, a
 // display-only list. A nil list means details were withheld, [] means empty.
 type AccountSnapshot struct {
-	Available int           `json:"available"`
-	Total     int           `json:"total"`
-	Items     []AccountItem `json:"items"`
+	Available int                    `json:"available"`
+	Total     int                    `json:"total"`
+	Items     []AccountItem          `json:"items"`
+	Quotas    map[int64]AccountQuota `json:"quotas,omitempty"`
 }
 
 // Keep the browser representation separate from the upstream response.
@@ -27,6 +29,7 @@ type AccountItem struct {
 	Name     string     `json:"name"`
 	Platform string     `json:"platform"`
 	Group    string     `json:"group"`
+	GroupID  int64      `json:"groupId,string,omitempty"`
 	State    string     `json:"state"`
 	Until    *time.Time `json:"until,omitempty"`
 }
@@ -79,13 +82,46 @@ func (a accountAvailability) state() (string, *time.Time) {
 	return "unavailable", nil
 }
 
-// LoadAccounts reads a single site-wide snapshot, independent of the group
-// history window. No user session, account management or login is involved.
+var (
+	errOpsForbidden  = errors.New("主站拒绝读取账号监控（403）")
+	errOpsMissing    = errors.New("主站未提供账号可用性接口（404）")
+	errOpsDisabled   = errors.New("主站实时监控未启用")
+	errListForbidden = errors.New("主站拒绝读取账号列表（403）")
+	errListMissing   = errors.New("主站未提供账号列表接口（404）")
+	errAccountAuth   = errors.New("主站账号接口认证失败（401），请核对 Hub 的管理凭据")
+)
+
+// Scoped keys may allow the account list without granting access to Ops.
+// Never switch credentials or log in to obtain broader access.
 func LoadAccounts(ctx context.Context, includeDetails bool) (AccountSnapshot, error) {
 	base, key, jwt, err := adminConfig()
 	if err != nil {
 		return AccountSnapshot{}, err
 	}
+	if strings.HasPrefix(key, "adm_sc_") {
+		snapshot, listErr := accountsFromList(ctx, base, key, jwt, includeDetails)
+		if listErr != errListForbidden && listErr != errListMissing {
+			return snapshot, listErr
+		}
+		// Preserve monitoring for keys that have Ops access only.
+		snapshot, err = accountsFromOps(ctx, base, key, jwt, includeDetails)
+		if err != nil {
+			return AccountSnapshot{}, fmt.Errorf("%v，%w", listErr, err)
+		}
+		return snapshot, nil
+	}
+	snapshot, opsErr := accountsFromOps(ctx, base, key, jwt, includeDetails)
+	if opsErr != errOpsForbidden && opsErr != errOpsMissing && opsErr != errOpsDisabled {
+		return snapshot, opsErr
+	}
+	snapshot, err = accountsFromList(ctx, base, key, jwt, includeDetails)
+	if err != nil {
+		return AccountSnapshot{}, fmt.Errorf("%v，%w", opsErr, err)
+	}
+	return snapshot, nil
+}
+
+func accountsFromOps(ctx context.Context, base, key, jwt string, includeDetails bool) (AccountSnapshot, error) {
 	resp, err := get(ctx, base+"/api/v1/admin/ops/account-availability", key, jwt)
 	if err != nil {
 		return AccountSnapshot{}, err
@@ -93,10 +129,12 @@ func LoadAccounts(ctx context.Context, includeDetails bool) (AccountSnapshot, er
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
-	case http.StatusForbidden, http.StatusUnauthorized:
-		return AccountSnapshot{}, errors.New("主站未授权读取账号可用性")
+	case http.StatusUnauthorized:
+		return AccountSnapshot{}, errAccountAuth
+	case http.StatusForbidden:
+		return AccountSnapshot{}, errOpsForbidden
 	case http.StatusNotFound:
-		return AccountSnapshot{}, errors.New("主站未提供账号可用性接口")
+		return AccountSnapshot{}, errOpsMissing
 	default:
 		return AccountSnapshot{}, errors.New("主站账号监控暂不可用")
 	}
@@ -123,7 +161,7 @@ func parseAccounts(body []byte, includeDetails bool) (AccountSnapshot, error) {
 		return AccountSnapshot{}, invalid
 	}
 	if !*payload.Data.Enabled {
-		return AccountSnapshot{}, errors.New("主站实时监控未启用")
+		return AccountSnapshot{}, errOpsDisabled
 	}
 	if payload.Data.Account == nil {
 		return AccountSnapshot{}, invalid
@@ -150,6 +188,71 @@ func parseAccounts(body []byte, includeDetails bool) (AccountSnapshot, error) {
 				Until:    until,
 			})
 		}
+	}
+	sort.Slice(snapshot.Items, func(i, j int) bool {
+		return snapshot.Items[i].ID < snapshot.Items[j].ID
+	})
+	return snapshot, nil
+}
+
+// Mirror Sub2API's Ops availability rules at one instant across all pages.
+// A restriction that has already expired no longer blocks scheduling.
+func (row accountRow) state(now time.Time) (string, *time.Time, error) {
+	status := strings.ToLower(strings.TrimSpace(row.Status))
+	if status == "" || row.Schedulable == nil {
+		return "", nil, errors.New("主站账号列表缺少状态或调度信息")
+	}
+	switch status {
+	case "error":
+		return "error", nil, nil
+	case "inactive", "disabled", "paused", "stop", "stopped":
+		return "paused", nil, nil
+	}
+	switch {
+	case row.RateReset != nil && now.Before(*row.RateReset):
+		return "limited", row.RateReset, nil
+	case row.OverloadEnd != nil && now.Before(*row.OverloadEnd):
+		return "overloaded", row.OverloadEnd, nil
+	case row.TempEnd != nil && now.Before(*row.TempEnd):
+		return "temporary", row.TempEnd, nil
+	case status == "active" && *row.Schedulable:
+		return "available", nil, nil
+	default:
+		return "unavailable", nil, nil
+	}
+}
+
+func accountsFromList(ctx context.Context, base, key, jwt string, includeDetails bool) (AccountSnapshot, error) {
+	var snapshot AccountSnapshot
+	if includeDetails {
+		snapshot.Items = []AccountItem{}
+		snapshot.Quotas = make(map[int64]AccountQuota)
+	}
+	now := time.Now()
+	err := walkAccounts(ctx, base, key, jwt, func(row accountRow) error {
+		state, until, err := row.state(now)
+		if err != nil {
+			return err
+		}
+		snapshot.Total++
+		if state == "available" {
+			snapshot.Available++
+		}
+		if includeDetails {
+			item := AccountItem{
+				ID: row.ID, Name: strings.TrimSpace(row.Name), Platform: strings.TrimSpace(row.Platform),
+				State: state, Until: until,
+			}
+			if len(row.GroupIDs) > 0 && row.GroupIDs[0] > 0 {
+				item.GroupID = row.GroupIDs[0]
+			}
+			snapshot.Items = append(snapshot.Items, item)
+			snapshot.Quotas[row.ID] = row.quota()
+		}
+		return nil
+	})
+	if err != nil {
+		return AccountSnapshot{}, err
 	}
 	sort.Slice(snapshot.Items, func(i, j int) bool {
 		return snapshot.Items[i].ID < snapshot.Items[j].ID

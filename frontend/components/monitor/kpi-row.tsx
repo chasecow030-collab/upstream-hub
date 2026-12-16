@@ -114,7 +114,7 @@ export function KpiRow({ accounts }: { accounts: MainSiteAccountQuery }) {
   return (
     <ul className="hub-kpis u426-cd" aria-label="关键数据">
       <li className="u426-c account-count">
-        <a href="#accountDetails" className="ux-kpi-label" title="跳转至 AstrBot 主站账号列表">
+        <a href="#accountDetails" className="ux-kpi-label" title="查看 AstrBot 主站账号列表，统计范围为当前凭据可见的账号">
           <span className="u420-ic"><UsersRound aria-hidden="true" /></span>
           可用账号
         </a>

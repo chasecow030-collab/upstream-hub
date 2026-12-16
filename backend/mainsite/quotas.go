@@ -93,20 +93,42 @@ func (row quotaRow) window(span string) *QuotaWindow {
 	return &QuotaWindow{Percent: percent, UsedUSD: used, LimitUSD: limit, ResetAt: reset}
 }
 
+func (row quotaRow) quota() AccountQuota {
+	return AccountQuota{FiveHour: row.window("5h"), SevenDay: row.window("7d")}
+}
+
+// lite=1 supplies both the stored usage and the scheduling fields. Ignore
+// credentials, notes, error messages and other private account properties.
+type accountRow struct {
+	quotaRow
+	Name        string     `json:"name"`
+	Platform    string     `json:"platform"`
+	GroupIDs    []int64    `json:"group_ids"`
+	Status      string     `json:"status"`
+	Schedulable *bool      `json:"schedulable"`
+	RateReset   *time.Time `json:"rate_limit_reset_at"`
+	OverloadEnd *time.Time `json:"overload_until"`
+	TempEnd     *time.Time `json:"temp_unschedulable_until"`
+}
+
 type quotaPage struct {
-	Items []quotaRow `json:"items"`
-	Total *int       `json:"total"`
-	Page  int        `json:"page"`
+	Items []accountRow `json:"items"`
+	Total *int         `json:"total"`
+	Page  int          `json:"page"`
 }
 
 func readQuotaPage(resp *http.Response) (quotaPage, error) {
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return quotaPage{}, errors.New("主站未授权读取账号额度")
+	case http.StatusUnauthorized:
+		return quotaPage{}, errAccountAuth
+	case http.StatusForbidden:
+		return quotaPage{}, errListForbidden
+	case http.StatusNotFound:
+		return quotaPage{}, errListMissing
 	default:
-		return quotaPage{}, errors.New("主站账号额度暂不可用")
+		return quotaPage{}, errors.New("主站账号列表暂不可用")
 	}
 	var result struct {
 		Code int       `json:"code"`
@@ -115,12 +137,12 @@ func readQuotaPage(resp *http.Response) (quotaPage, error) {
 	const limit = 16 << 20
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(body) > limit || !json.Valid(body) {
-		return quotaPage{}, errors.New("主站额度响应过大或无效")
+		return quotaPage{}, errors.New("主站账号列表响应过大或无效")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	if decoder.Decode(&result) != nil || result.Code != 0 || result.Data.Items == nil || result.Data.Total == nil || *result.Data.Total < 0 {
-		return quotaPage{}, errors.New("主站额度数据不完整")
+		return quotaPage{}, errors.New("主站账号列表数据不完整")
 	}
 	return result.Data, nil
 }
@@ -132,34 +154,55 @@ func LoadQuotas(ctx context.Context) (map[int64]AccountQuota, error) {
 	if err != nil {
 		return nil, err
 	}
+	quotas := make(map[int64]AccountQuota)
+	err = walkAccounts(ctx, base, key, jwt, func(row accountRow) error {
+		quotas[row.ID] = row.quota()
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return quotas, nil
+}
+
+// Visit one page at a time so raw account records never need to be cached.
+// Reject partial snapshots instead of reporting a misleading total.
+func walkAccounts(ctx context.Context, base, key, jwt string, visit func(accountRow) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	quotas := make(map[int64]AccountQuota)
+	seen := make(map[int64]struct{})
+	total := -1
 	for page := 1; page <= 100; page++ {
 		endpoint := fmt.Sprintf("%s/api/v1/admin/accounts?lite=1&page=%d&page_size=100&sort_by=id&sort_order=asc", base, page)
 		resp, err := get(ctx, endpoint, key, jwt)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		data, err := readQuotaPage(resp)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if data.Page != 0 && data.Page != page {
-			return nil, errors.New("主站额度分页不一致")
+		if total < 0 {
+			total = *data.Total
 		}
-		before := len(quotas)
+		if (data.Page != 0 && data.Page != page) || *data.Total != total || len(seen)+len(data.Items) > total {
+			return errors.New("主站账号分页不一致，请重试")
+		}
 		for _, row := range data.Items {
-			if row.ID > 0 {
-				quotas[row.ID] = AccountQuota{FiveHour: row.window("5h"), SevenDay: row.window("7d")}
+			if _, duplicate := seen[row.ID]; row.ID <= 0 || duplicate {
+				return errors.New("主站账号 ID 缺失或重复，请重试")
+			}
+			seen[row.ID] = struct{}{}
+			if err := visit(row); err != nil {
+				return err
 			}
 		}
-		if len(quotas) >= *data.Total {
-			return quotas, nil
+		if len(seen) == total {
+			return nil
 		}
-		if len(quotas) == before {
+		if len(data.Items) == 0 {
 			break
 		}
 	}
-	return nil, errors.New("未能完整读取主站额度分页")
+	return errors.New("未能完整读取主站账号分页")
 }

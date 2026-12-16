@@ -1,17 +1,9 @@
 /* Lucian UX/UI Prompt #299 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#299 */
 import { useEffect, useState } from "react"
 import { apiFetch } from "@/lib/api"
-import type { MainSiteAccount } from "@/lib/api-types"
+import type { AccountQuotas, MainSiteAccount, WindowUsage } from "@/lib/api-types"
 import "./main-site-quotas.css"
 
-type WindowUsage = {
-  percent: number
-  usedUSD?: number
-  limitUSD?: number
-  resetAt?: string
-  sampledAt?: string
-}
-type Quotas = Record<string, { fiveHour?: WindowUsage; sevenDay?: WindowUsage }>
 const local = new Intl.DateTimeFormat("zh-CN", {
   month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 })
@@ -20,19 +12,19 @@ const percent = (v: number) => amount.format(v) + "%"
 
 // Fetch after the new account snapshot arrives so an empty list or an
 // anonymous session never starts a quota request for the previous snapshot.
-export function useAccountQuotas(items: MainSiteAccount[]) {
-  const [data, setData] = useState<Quotas | null>(null)
+export function useAccountQuotas(items: MainSiteAccount[], included?: AccountQuotas) {
+  const [data, setData] = useState<AccountQuotas | null>(null)
   const [error, setError] = useState("")
   const [retry, setRetry] = useState(0)
   useEffect(() => {
-    if (!items.length) {
+    if (included || !items.length) {
       setData(null)
       setError("")
       return
     }
     const ctl = new AbortController()
     setError("")
-    apiFetch<Quotas>("/main-site/account-quotas", { signal: ctl.signal, cache: "no-store" })
+    apiFetch<AccountQuotas>("/main-site/account-quotas", { signal: ctl.signal, cache: "no-store" })
       .then(result => { if (!ctl.signal.aborted) setData(result) })
       .catch((reason: Error) => {
         if (!ctl.signal.aborted) {
@@ -41,8 +33,8 @@ export function useAccountQuotas(items: MainSiteAccount[]) {
         }
       })
     return () => ctl.abort()
-  }, [items, retry])
-  return { data, error, refetch: () => setRetry(n => n + 1) }
+  }, [items, included, retry])
+  return { data: included ?? data, error: included ? "" : error, refetch: () => setRetry(n => n + 1) }
 }
 
 function expired(q: WindowUsage) {

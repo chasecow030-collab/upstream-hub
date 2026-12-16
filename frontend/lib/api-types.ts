@@ -3,11 +3,22 @@
  * Keep in sync with backend/storage/*.go and backend/api/*.go.
  */
 
+export interface WindowUsage {
+  percent: number
+  usedUSD?: number
+  limitUSD?: number
+  resetAt?: string
+  sampledAt?: string
+}
+
+export type AccountQuotas = Record<string, { fiveHour?: WindowUsage; sevenDay?: WindowUsage }>
+
 export interface MainSiteAccount {
   id: string
   name: string
   platform: string
   group: string
+  groupId?: string
   state: "available" | "limited" | "overloaded" | "temporary" | "paused" | "error" | "unavailable"
   until?: string
 }
@@ -16,6 +27,7 @@ export interface MainSiteAccounts {
   available: number
   total: number
   items: MainSiteAccount[] | null
+  quotas?: AccountQuotas
 }
 
 export type ChannelType = "newapi" | "sub2api"

@@ -88,7 +88,7 @@ export function MainSiteMonitor({ accounts }: { accounts: MainSiteAccountQuery }
           账号监控 · {accounts.error}{" "}
           <button type="button" className="underline" data-ux-button="link" onClick={accounts.refetch}>重试</button>
         </p> : !counts ? <p className="account-empty" role="status">正在读取账号列表…</p>
-          : counts.items ? <MainSiteAccountList items={counts.items} />
+          : counts.items ? <MainSiteAccountList items={counts.items} included={counts.quotas} groups={groups} />
           : <p className="account-empty" role="status">匿名访问仅显示账号数量，登录 Hub 后可查看明细。</p>}
       </div>
       {error ? <p role="alert">{error} <button className="underline" data-ux-button="link" onClick={() => setRetry(n => n + 1)}>重试</button></p>

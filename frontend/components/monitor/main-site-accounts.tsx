@@ -1,7 +1,8 @@
 /* Lucian UX/UI Prompt #299 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#299 */
 import { useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
-import type { MainSiteAccount } from "@/lib/api-types"
+import type { AccountQuotas, MainSiteAccount } from "@/lib/api-types"
+import type { Group } from "./main-site-status"
 import { QuotaBar, quotaHigh, useAccountQuotas } from "./main-site-quotas"
 
 const states = {
@@ -19,8 +20,10 @@ const localTime = new Intl.DateTimeFormat("zh-CN", {
   month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 })
 
-export function MainSiteAccountList({ items }: { items: MainSiteAccount[] }) {
-  const quotas = useAccountQuotas(items)
+export function MainSiteAccountList({ items, included, groups }: {
+  items: MainSiteAccount[]; included?: AccountQuotas; groups: Group[]
+}) {
+  const quotas = useAccountQuotas(items, included)
   const [forecast, setForecast] = useState(false)
   const [search, setSearch] = useState("")
   const [platform, setPlatform] = useState("")
@@ -34,12 +37,16 @@ export function MainSiteAccountList({ items }: { items: MainSiteAccount[] }) {
   }, [items, platform])
   const matches = useMemo(() => {
     const query = search.trim().toLowerCase()
-    return items.filter(item =>
+    // The lite response has group IDs only. Reuse names already visible in the monitor.
+    const names = new Map(groups.map(g => [g.id, g.name]))
+    return items.map(item => item.group || !item.groupId ? item : {
+      ...item, group: names.get(item.groupId) || "#" + item.groupId,
+    }).filter(item =>
       (!platform || item.platform === platform) &&
       (!status || (status === "blocked" ? item.state !== "available" : item.state === status)) &&
       (!query || (item.name + " #" + item.id + " " + item.group + " " + item.platform).toLowerCase().includes(query))
     )
-  }, [items, platform, search, status])
+  }, [items, groups, platform, search, status])
 
   const pages = Math.max(1, Math.ceil(matches.length / pageSize))
   const current = Math.min(page, pages)
@@ -88,7 +95,7 @@ export function MainSiteAccountList({ items }: { items: MainSiteAccount[] }) {
     </p>}
     {forecast && <p className="u299-note">按本窗口截至采样时的平均用量估算，虚线表示预计新增用量。</p>}
     {!matches.length ? <p role="status" className="account-empty">
-      {items.length ? "没有匹配的账号，请调整筛选条件。" : "主站暂无账号。"}
+      {items.length ? "没有匹配的账号，请调整筛选条件。" : "当前凭据下暂无可见账号。"}
     </p> : <table aria-label="主站账号列表">
       <thead><tr>
         <th scope="col">账号名称 / ID</th><th scope="col">平台</th>
