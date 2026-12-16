@@ -93,3 +93,34 @@
 }
 .hub-monitor .rate-chip { background: var(--monitor-soft); font-weight: 600; font-variant-numeric: tabular-nums }
 .hub-monitor .platform-chip { margin-top: 3px; font-size: 11px; color: var(--monitor-caption) }
+
+/* 日系纸色仅用于浅色监控首页。保留原有的图表和健康状态色。 */
+:root:not(.dark) .min-h-screen:has(> main .hub-monitor) {
+  --background: #fcfaf5;
+  --foreground: #383832;
+  --card: #fcfaf5;
+  --card-foreground: var(--foreground);
+  --muted: #f1eee6;
+  --muted-foreground: #6d695f;
+  --border: #e4dfd3;
+  --input: #d9d4c8;
+  background-color: #f4f0e6;
+}
+
+:root:not(.dark) .hub-monitor :is(.monitor-search, .monitor-toggle, .monitor-window select) {
+  background-color: #fffdf8;
+  border-color: var(--input);
+}
+
+:root:not(.dark) .hub-monitor .monitor-search::placeholder {
+  color: var(--monitor-caption);
+}
+
+:root:not(.dark) .hub-monitor thead {
+  background-color: #f5f2ea;
+  color: #5d5a51;
+}
+
+:root:not(.dark) .hub-monitor tbody tr:hover {
+  background-color: var(--monitor-soft);
+}
