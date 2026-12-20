@@ -17,6 +17,7 @@ import (
 )
 
 type object = map[string]any
+
 // Period adds detail for the Hub status bars. History remains the compact
 // list of health labels used by the Telegram chart.
 type Period struct {
@@ -72,6 +73,10 @@ type Group struct {
 type Report struct {
 	Groups  []Group `json:"groups"`
 	Warning string  `json:"warning,omitempty"`
+	// The Hub administrator can view a separate rate list while the
+	// user-scoped matrix is unavailable. Never mix it into Groups.
+	RateGroups       []Group `json:"rate_groups,omitempty"`
+	TurnstileSiteKey string  `json:"turnstile_site_key,omitempty"`
 }
 
 var client = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
@@ -88,6 +93,15 @@ func adminConfig() (base, key, jwt string, err error) {
 }
 
 func Load(ctx context.Context, window string) (Report, error) {
+	return load(ctx, window, false)
+}
+
+// LoadDashboard enables rate-only fallback for an authenticated Hub owner.
+func LoadDashboard(ctx context.Context, window string) (Report, error) {
+	return load(ctx, window, true)
+}
+
+func load(ctx context.Context, window string, dashboardOwner bool) (Report, error) {
 	report := Report{Groups: []Group{}}
 	base, key, jwt, err := adminConfig()
 	username := strings.TrimSpace(os.Getenv("MAIN_SITE_USERNAME"))
@@ -121,7 +135,26 @@ func Load(ctx context.Context, window string) (Report, error) {
 	}
 	if err != nil {
 		if userMode {
-			return report, fmt.Errorf("普通账号读取渠道监控失败：%w", err)
+			if !dashboardOwner {
+				return report, fmt.Errorf("普通账号读取渠道监控失败：%w", err)
+			}
+			var challenge *verificationRequired
+			if errors.As(err, &challenge) {
+				report.TurnstileSiteKey = challenge.siteKey
+				report.Warning = "验证后可查看分组健康状态和缓存命中率。"
+			} else {
+				report.Warning = "普通账号暂时无法读取渠道监控，当前仅显示分组倍率。"
+				switch LoginErrorCode(err) {
+				case "invalid_credentials", "second_factor", "rate_limited", "verification_failed":
+					report.Warning = err.Error()
+				}
+			}
+			for _, g := range groups {
+				if entry, ok := rateGroup(g); ok {
+					report.RateGroups = append(report.RateGroups, entry)
+				}
+			}
+			return report, nil
 		}
 		report.Warning = "渠道监控 V2 暂不可用：" + err.Error()
 	}
@@ -134,28 +167,16 @@ func Load(ctx context.Context, window string) (Report, error) {
 		byName[[2]string{str(r, "platform"), str(r, "group_name", "name")}] = r
 	}
 	for _, g := range groups {
-		rate := num(g["rate_multiplier"])
-		status := strings.ToLower(str(g, "status"))
-		if rate == nil || !(status == "" || status == "active" || status == "enabled" || status == "启用" || status == "运行中") {
+		entry, ok := rateGroup(g)
+		if !ok {
 			continue
 		}
-		id, name, platform := str(g, "id", "group_id"), str(g, "name", "group_name"), str(g, "platform")
-		if name == "" {
-			name = id
-		}
-		row := byID[id]
+		row := byID[entry.ID]
 		if userMode && row == nil {
 			continue // Only publish group IDs returned by the user-scoped endpoint.
 		}
 		if row == nil {
-			row = byName[[2]string{platform, name}]
-		}
-		entry := Group{ID: id, Name: name, Platform: platform, Rate: *rate, Health: "无数据", History: []string{}}
-		if enabled(g["peak_rate_enabled"]) {
-			entry.Peak = num(g["peak_rate_multiplier"])
-		}
-		if enabled(g["dynamic_rate_enabled"]) {
-			entry.Markup = num(g["dynamic_rate_markup"])
+			row = byName[[2]string{entry.Platform, entry.Name}]
 		}
 		health, metrics := obj(row["health"]), obj(row["metrics"])
 		entry.Health = label(str(health, "overall"))
@@ -198,6 +219,26 @@ func Load(ctx context.Context, window string) (Report, error) {
 		report.Groups = append(report.Groups, entry)
 	}
 	return report, nil
+}
+
+func rateGroup(g object) (Group, bool) {
+	rate := num(g["rate_multiplier"])
+	status := strings.ToLower(str(g, "status"))
+	if rate == nil || !(status == "" || status == "active" || status == "enabled" || status == "启用" || status == "运行中") {
+		return Group{}, false
+	}
+	entry := Group{ID: str(g, "id", "group_id"), Name: str(g, "name", "group_name"), Platform: str(g, "platform"),
+		Rate: *rate, Health: "无数据", History: []string{}}
+	if entry.Name == "" {
+		entry.Name = entry.ID
+	}
+	if enabled(g["peak_rate_enabled"]) {
+		entry.Peak = num(g["peak_rate_multiplier"])
+	}
+	if enabled(g["dynamic_rate_enabled"]) {
+		entry.Markup = num(g["dynamic_rate_markup"])
+	}
+	return entry, true
 }
 
 func healthReasons(row, health, metrics object, entry Group, userMode bool) []string {
@@ -268,16 +309,15 @@ func read(ctx context.Context, endpoint, key, jwt string, keys ...string) ([]obj
 		return nil, err
 	}
 	defer resp.Body.Close()
+	// Never pass upstream error bodies, which may reflect secrets, to
+	// the dashboard or Telegram. Keep the status for session renewal.
+	if resp.StatusCode != http.StatusOK {
+		return nil, &statusError{code: resp.StatusCode}
+	}
 	const limit = 16 << 20
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(b) > limit {
 		return nil, errors.New("主站响应过大或读取失败")
-	}
-	if resp.StatusCode != 200 {
-		if detail := responseErrorDetail(b); detail != "" {
-			return nil, &statusError{code: resp.StatusCode, detail: detail}
-		}
-		return nil, &statusError{code: resp.StatusCode}
 	}
 	var payload any
 	dec := json.NewDecoder(strings.NewReader(string(b)))
@@ -292,52 +332,6 @@ func read(ctx context.Context, endpoint, key, jwt string, keys ...string) ([]obj
 	return items, nil
 }
 
-// responseErrorDetail keeps the upstream status useful without echoing an
-// arbitrary response body into the Hub UI or Telegram. Sub2API has used both
-// flat and nested error envelopes across releases.
-func responseErrorDetail(body []byte) string {
-	var payload any
-	if json.Unmarshal(body, &payload) != nil {
-		return ""
-	}
-	return errorDetail(payload, 0)
-}
-
-func errorDetail(value any, depth int) string {
-	if depth > 3 {
-		return ""
-	}
-	if row, ok := value.(map[string]any); ok {
-		code, _ := row["code"].(string)
-		message, _ := row["message"].(string)
-		if code != "" && message != "" {
-			return trimDetail(code + "：" + message)
-		}
-		if code != "" {
-			return trimDetail(code)
-		}
-		if message != "" {
-			return trimDetail(message)
-		}
-		if detail, ok := row["detail"].(string); ok && detail != "" {
-			return trimDetail(detail)
-		}
-		for _, key := range []string{"error", "data", "result"} {
-			if detail := errorDetail(row[key], depth+1); detail != "" {
-				return detail
-			}
-		}
-	}
-	return ""
-}
-
-func trimDetail(value string) string {
-	value = strings.Join(strings.Fields(value), " ")
-	if len(value) > 240 {
-		return value[:240] + "…"
-	}
-	return value
-}
 func list(v any, keys []string, depth int) ([]object, bool) {
 	if depth > 10 {
 		return nil, false

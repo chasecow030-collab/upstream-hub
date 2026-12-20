@@ -31,7 +31,12 @@ func loginTransport(t *testing.T, handle monitorTransport) {
 	resetUserSession(t)
 	previous := client
 	t.Cleanup(func() { client = previous })
-	client = &http.Client{Transport: handle, Timeout: time.Second,
+	client = &http.Client{Transport: monitorTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/api/v1/settings/public" {
+			return jsonResponse(200, `{"data":{"turnstile_enabled":false}}`)
+		}
+		return handle(r)
+	}), Timeout: time.Second,
 		CheckRedirect: previous.CheckRedirect}
 }
 
@@ -174,6 +179,8 @@ func TestLoginFailuresDoNotLeakCredentialsOrFetchMatrix(t *testing.T) {
 		body   string
 	}{
 		{"wrong password", 401, `{"message":"secret-password"}`},
+		{"verification", 400, `{"reason":"TURNSTILE_VERIFICATION_FAILED","message":"secret-password"}`},
+		{"invalid request", 400, `{"reason":"BAD_REQUEST","message":"secret-password"}`},
 		{"rate limited", 429, `{"message":"secret-password"}`},
 		{"redirect", 302, ""},
 		{"invalid JSON", 200, "secret-password"},

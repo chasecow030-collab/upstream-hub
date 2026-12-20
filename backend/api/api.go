@@ -96,15 +96,7 @@ func Register(r *gin.Engine, d *Deps) {
 		registerRates(api, d)
 		registerMonitorLogs(api, d)
 		registerDashboard(api, d)
-		api.GET("/main-site/monitor", func(c *gin.Context) {
-			c.Header("Cache-Control", "no-store")
-			report, err := mainsite.Load(c.Request.Context(), c.DefaultQuery("range", "24h"))
-			if err != nil {
-				fail(c, http.StatusBadGateway, err)
-				return
-			}
-			c.JSON(http.StatusOK, report)
-		})
+		registerMainSiteMonitor(api)
 		api.GET("/main-site/accounts", func(c *gin.Context) {
 			c.Header("Cache-Control", "no-store")
 			snapshot, err := mainsite.LoadAccounts(c.Request.Context(), c.GetString("authSubject") != "")

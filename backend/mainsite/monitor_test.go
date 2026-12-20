@@ -12,6 +12,16 @@ type monitorTransport func(*http.Request) (*http.Response, error)
 
 func (f monitorTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
+func TestMonitorErrorHidesUpstreamBody(t *testing.T) {
+	loginTransport(t, func(r *http.Request) (*http.Response, error) {
+		return jsonResponse(403, `{"message":"private value","error":{"detail":"secret"}}`)
+	})
+	_, err := read(context.Background(), "https://example.invalid/groups", "dummy", "")
+	if err == nil || err.Error() != "主站 HTTP 403" {
+		t.Fatalf("unexpected monitor error: %v", err)
+	}
+}
+
 func TestUserMatrix(t *testing.T) {
 	t.Setenv("MAIN_SITE_URL", "https://example.invalid")
 	t.Setenv("MAIN_SITE_ADMIN_KEY", "group-key")
@@ -27,6 +37,8 @@ func TestUserMatrix(t *testing.T) {
 		var body string
 		status := 200
 		switch r.URL.Path {
+		case "/api/v1/settings/public":
+			body = `{"data":{"turnstile_enabled":false}}`
 		case "/api/v1/auth/login":
 			body = `{"code":0,"data":{"access_token":"user-session","expires_in":3600}}`
 		case "/api/v1/admin/groups/all":

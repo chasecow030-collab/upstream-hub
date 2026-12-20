@@ -1,14 +1,15 @@
 /* Lucian UX/UI Prompt #238 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#238 */
 import "./main-site-layout.css"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { apiFetch } from "@/lib/api"
 import { useRefreshTick } from "@/lib/refresh-context"
 import type { MainSiteAccountQuery } from "@/lib/queries"
 import { MainSiteAccountList } from "./main-site-accounts"
+import { MainSiteVerification } from "./main-site-verification"
 import { GroupStatus, percent, states, type Group } from "./main-site-status"
 
-type Report = { groups: Group[]; warning?: string }
+type Report = { groups: Group[]; rate_groups?: Group[]; warning?: string; turnstile_site_key?: string }
 const windows = { "90m": "90 分钟", "24h": "24 小时", "7d": "7 天", "30d": "30 天" }
 
 export function MainSiteMonitor({ accounts }: { accounts: MainSiteAccountQuery }) {
@@ -23,6 +24,10 @@ export function MainSiteMonitor({ accounts }: { accounts: MainSiteAccountQuery }
   const [expanded, setExpanded] = useState(true)
   const [reasonsOpen, setReasonsOpen] = useState(false)
   const tick = useRefreshTick()
+  const onVerified = useCallback(() => {
+    setReport(null)
+    setRetry(n => n + 1)
+  }, [])
 
   useEffect(() => {
     const ctl = new AbortController()
@@ -37,18 +42,20 @@ export function MainSiteMonitor({ accounts }: { accounts: MainSiteAccountQuery }
     return () => ctl.abort()
   }, [range, tick, retry])
 
-  const groups = report?.groups ?? []
+  const siteKey = report?.turnstile_site_key
+  const ratesOnly = !!report?.rate_groups
+  const groups = report?.rate_groups ?? report?.groups ?? []
   const issues = groups.filter(g => g.health !== "健康")
   const hasReasons = !error && !report?.warning && issues.length > 0
   const eligible = groups.flatMap(g => g.cache === null ? [] : [g.cache])
   const mean = eligible.length ? eligible.reduce((sum, value) => sum + value, 0) / eligible.length : null
-  const visible = groups.filter(g => (status === "全部" || g.health === status) &&
+  const visible = groups.filter(g => (ratesOnly || status === "全部" || g.health === status) &&
     (g.name + " " + g.platform).toLowerCase().includes(search.trim().toLowerCase()))
   const severity = !report || error || report.warning || !groups.length ? "无数据"
     : groups.some(g => g.health === "异常") ? "异常"
     : groups.some(g => g.health === "警告") ? "警告"
     : issues.length ? "无数据" : "健康"
-  const summary = error ? "分组读取失败" : !report ? "正在检查分组" : report.warning ? "分组监控暂不可用"
+  const summary = error ? "分组读取失败" : !report ? "正在检查分组" : siteKey ? "主站登录待验证" : report.warning ? "分组监控暂不可用"
     : !groups.length ? "暂无启用分组" : !issues.length ? "所有分组正常"
     : severity === "无数据" ? issues.length + " 个分组暂无数据" : issues.length + " 个分组需要关注"
 
@@ -66,9 +73,9 @@ export function MainSiteMonitor({ accounts }: { accounts: MainSiteAccountQuery }
         <button type="button" className="monitor-stat health-toggle" disabled={!hasReasons}
           aria-controls="healthReasons" aria-expanded={hasReasons && reasonsOpen}
           onClick={() => setReasonsOpen(open => !open)}>
-          <span>健康分组</span><strong>{!report || error ? "—" : report.warning ? "无数据" : (groups.length - issues.length) + " / " + groups.length}</strong>
+          <span>健康分组</span><strong>{!report || error || report.warning ? "—" : (groups.length - issues.length) + " / " + groups.length}</strong>
         </button>
-        <div className="monitor-stat"><span>平均缓存命中率</span><strong>{report && !error ? percent(mean) : "—"}</strong></div>
+        <div className="monitor-stat"><span>平均缓存命中率</span><strong>{report && !error && !report.warning ? percent(mean) : "—"}</strong></div>
       </div>
       <div className="monitor-actions">
       <label className="monitor-window">统计窗口
@@ -83,6 +90,12 @@ export function MainSiteMonitor({ accounts }: { accounts: MainSiteAccountQuery }
       </div>
     </CardHeader>
     <CardContent className="space-y-3 text-sm">
+      {(error || report?.warning) && <div className="monitor-notice">
+        <span role={error ? "alert" : "status"}>{error || report?.warning}</span>
+        {siteKey && !error
+          ? <MainSiteVerification key={siteKey} siteKey={siteKey} onVerified={onVerified} />
+          : <button type="button" className="underline" data-ux-button="link" onClick={() => setRetry(n => n + 1)}>重试</button>}
+      </div>}
       <div id="accountDetails" tabIndex={-1}>
         {accounts.error ? <p className="account-warning" role="status">
           账号监控 · {accounts.error}{" "}
@@ -91,10 +104,8 @@ export function MainSiteMonitor({ accounts }: { accounts: MainSiteAccountQuery }
           : counts.items ? <MainSiteAccountList items={counts.items} included={counts.quotas} groups={groups} />
           : <p className="account-empty" role="status">匿名访问仅显示账号数量，登录 Hub 后可查看明细。</p>}
       </div>
-      {error ? <p role="alert">{error} <button className="underline" data-ux-button="link" onClick={() => setRetry(n => n + 1)}>重试</button></p>
-        : !report ? <p role="status">正在读取主站…</p>
+      {error ? null : !report ? <p role="status">正在读取主站…</p>
         : <>
-          {report.warning && <p className="text-amber-700 dark:text-amber-400">{report.warning}</p>}
           {hasReasons && <ul id="healthReasons" hidden={!reasonsOpen} className="monitor-reasons" aria-label="分组状态说明">
             {issues.map((g,i) => <li key={i}>
               <b>{g.name}</b><span className="reason-state" data-state={g.health}>{g.health}</span>
@@ -104,17 +115,24 @@ export function MainSiteMonitor({ accounts }: { accounts: MainSiteAccountQuery }
           {!groups.length ? <p>主站暂无启用的倍率分组。</p> : <>
             <div id="groupDetails" hidden={!expanded}>
               <div className="monitor-toolbar">
-                <h2>主站分组</h2>
-                <div className="monitor-tabs" role="group" aria-label="按渠道状态筛选">
+                <h2>{ratesOnly ? "分组倍率" : "主站分组"}</h2>
+                {!ratesOnly && <div className="monitor-tabs" role="group" aria-label="按渠道状态筛选">
                   {["全部", ...states].map(s =>
                     <button key={s} type="button" aria-pressed={s === status} onClick={() => setStatus(s)}>{s}</button>
                   )}
-                </div>
+                </div>}
                 <input type="search" value={search} onChange={e => setSearch(e.target.value)} aria-label="搜索分组或平台" placeholder="搜索分组或平台" className="monitor-search" />
               </div>
-              <div className="u238-ls">
+              {ratesOnly ? <ul className="monitor-rate-list">
+                {visible.map(g => <li key={g.id || g.platform + "/" + g.name}>
+                  <strong>{g.name}</strong><span className="u238-platform">{g.platform}</span>
+                  <span className="monitor-chip">{g.rate}×</span>
+                  {g.peak !== null && <span className="monitor-chip">高峰 {g.peak}×</span>}
+                  {g.markup !== null && <span className="monitor-chip">动态 +{g.markup}×</span>}
+                </li>)}
+              </ul> : <div className="u238-ls">
                 {visible.map((g, i) => <GroupStatus key={g.id || g.platform + "/" + g.name} group={g} row={i} />)}
-              </div>
+              </div>}
               {!visible.length && <p className="py-2">没有匹配的分组。</p>}
             </div>
           </>}

@@ -22,6 +22,43 @@
 }
 .hub-monitor [data-slot="card-content"] > p { padding-block-start: 18px; }
 .hub-monitor .monitor-stats { display: flex; align-items: stretch; }
+.hub-monitor .monitor-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--monitor-line);
+  border-radius: 14px;
+  background: var(--ux-surface-2);
+  font-size: 13px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.hub-monitor .monitor-rate-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 8px;
+}
+.hub-monitor .monitor-rate-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  border: 1px solid var(--monitor-line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.hub-monitor .monitor-rate-list strong { margin-inline-end: auto; }
+.hub-monitor .monitor-rate-list .u238-platform { color: var(--monitor-caption); font-size: 12px; }
+@media (max-width: 600px) {
+  .hub-monitor .monitor-notice { justify-content: center; text-align: center; }
+  .hub-monitor .monitor-notice > div { width: 100%; }
+}
 .hub-monitor .account-warning {
   padding: 12px 16px;
   font-size: 13px;
