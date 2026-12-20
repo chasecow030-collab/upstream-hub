@@ -1,6 +1,7 @@
 package runtimeconfig
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -18,6 +19,8 @@ type SchedulerFactory func(config.SchedulerConfig, config.ProxyConfig) *schedule
 
 type Manager struct {
 	mu               sync.RWMutex
+	changes          sync.Mutex
+	security         *auth.Security
 	configPath       string
 	securitySecret   string
 	log              *slog.Logger
@@ -73,6 +76,49 @@ func (m *Manager) CurrentAuth() *auth.Service {
 	return m.auth
 }
 
+// InitSecurity must run before serving requests. Never serve anonymously if a factor is enrolled.
+func (m *Manager) InitSecurity(security *auth.Security) error {
+	if err := security.Bind(m.auth); err != nil {
+		return err
+	}
+	m.security = security
+	return nil
+}
+
+// Serialize enrollment with config writes and hot reloads that can turn off authentication.
+func (m *Manager) SaveConfig(cfg *config.Config) error {
+	m.changes.Lock()
+	defer m.changes.Unlock()
+	if m.security != nil {
+		if err := m.security.CheckLoginEnabled(cfg.Auth.Enabled); err != nil {
+			return err
+		}
+	}
+	return config.Save(m.configPath, cfg)
+}
+
+func (m *Manager) ChangeFactor(enable bool, password, code, ip, session string) (*auth.Session, error) {
+	m.changes.Lock()
+	defer m.changes.Unlock()
+	svc := m.CurrentAuth()
+	if svc == nil {
+		return nil, auth.ErrStateChanged
+	}
+	if _, err := svc.Verify(session); err != nil {
+		return nil, auth.ErrStateChanged
+	}
+	if enable {
+		cfg, err := config.LoadFile(m.configPath)
+		if err != nil {
+			return nil, auth.ErrUnavailable
+		}
+		if !cfg.Auth.Enabled {
+			return nil, auth.ErrLoginNotSaved
+		}
+	}
+	return svc.ChangeFactor(enable, password, code, ip, session)
+}
+
 func (m *Manager) CurrentProxy() config.ProxyConfig {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -110,6 +156,8 @@ func (m *Manager) AuthMiddleware() gin.HandlerFunc {
 }
 
 func (m *Manager) ApplyFromFile() (*ApplyResult, error) {
+	m.changes.Lock()
+	defer m.changes.Unlock()
 	m.mu.RLock()
 	path := m.configPath
 	secret := m.securitySecret
@@ -127,6 +175,11 @@ func (m *Manager) ApplyFromFile() (*ApplyResult, error) {
 	authSvc, err := buildAuth(cfg.Auth, secret)
 	if err != nil {
 		return nil, err
+	}
+	if m.security != nil {
+		if err := m.security.Bind(authSvc); err != nil {
+			return nil, err
+		}
 	}
 
 	if dispatcher != nil {
@@ -176,6 +229,17 @@ func (m *Manager) ApplyFromFile() (*ApplyResult, error) {
 		AppliedSections: []string{"app", "auth", "scheduler", "notifications", "retention", "proxy", "upstream"},
 		Message:         "app、auth、scheduler、notifications、retention、proxy、upstream 已立即生效",
 	}, nil
+}
+
+// StartupAuth keeps login mandatory after enrollment, even if Compose supplies a false default.
+func StartupAuth(cfg config.AuthConfig, secret string, security *auth.Security) (*auth.Service, error) {
+	if err := security.CheckLoginEnabled(cfg.Enabled); err != nil {
+		if !errors.Is(err, auth.ErrAuthRequired) {
+			return nil, err
+		}
+		cfg.Enabled = true
+	}
+	return buildAuth(cfg, secret)
 }
 
 func buildAuth(cfg config.AuthConfig, securitySecret string) (*auth.Service, error) {

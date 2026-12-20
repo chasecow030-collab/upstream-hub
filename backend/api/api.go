@@ -97,12 +97,17 @@ func Register(r *gin.Engine, d *Deps) {
 		registerMonitorLogs(api, d)
 		registerDashboard(api, d)
 		registerMainSiteMonitor(api)
+		queries := new(fiveHourQueries)
+		api.POST("/main-site/accounts/:id/five-hour", queries.query)
 		api.GET("/main-site/accounts", func(c *gin.Context) {
 			c.Header("Cache-Control", "no-store")
 			snapshot, err := mainsite.LoadAccounts(c.Request.Context(), c.GetString("authSubject") != "")
 			if err != nil {
 				fail(c, http.StatusBadGateway, err)
 				return
+			}
+			if c.GetString("authSubject") != "" {
+				queries.update(snapshot.Items)
 			}
 			c.JSON(http.StatusOK, snapshot)
 		})

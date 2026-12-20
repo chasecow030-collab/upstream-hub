@@ -60,29 +60,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Auth：默认禁用（AUTH_ENABLED=false），所有 /api/* 免 token；
-	// 显式开启时账号/密码必填，token secret 缺省回退到 AppSecret。
-	var authSvc *auth.Service
-	if cfg.Auth.Enabled {
-		tokenSecret := cfg.Auth.TokenSecret
-		if tokenSecret == "" {
-			tokenSecret = cfg.Security.AppSecret
-		}
-		authSvc, err = auth.New(
-			cfg.Auth.Username,
-			cfg.Auth.Password,
-			tokenSecret,
-			time.Duration(cfg.Auth.SessionTTLHours)*time.Hour,
-		)
-		if err != nil {
-			log.Error("init auth failed (set ADMIN_USERNAME / ADMIN_PASSWORD or AUTH_ENABLED=false)", "err", err)
-			os.Exit(1)
-		}
-		log.Info("auth enabled", "username", cfg.Auth.Username)
-	} else {
-		log.Warn("auth disabled — all /api/* endpoints are open; set AUTH_ENABLED=true for production exposure")
-	}
-
 	db, err := storage.Open(cfg.Database.ToStorageConfig())
 	if err != nil {
 		log.Error("open database failed", "err", err)
@@ -93,6 +70,23 @@ func main() {
 		os.Exit(1)
 	}
 
+	security, err := auth.NewSecurity(db, cipher)
+	if err != nil {
+		log.Error("init administrator security failed", "err", err)
+		os.Exit(1)
+	}
+	authSvc, err := runtimeconfig.StartupAuth(cfg.Auth, cfg.Security.AppSecret, security)
+	if err != nil {
+		log.Error("cannot start administrator authentication", "err", err)
+		os.Exit(1)
+	}
+	if authSvc == nil {
+		log.Warn("auth disabled — set AUTH_ENABLED=true for production exposure")
+	} else if !cfg.Auth.Enabled {
+		log.Warn("ignoring disabled login because two-factor authentication is active")
+	} else {
+		log.Info("auth enabled")
+	}
 	channels := storage.NewChannels(db)
 	authSessions := storage.NewAuthSessions(db)
 	captchas := storage.NewCaptchas(db)
@@ -142,11 +136,16 @@ func main() {
 		schedulerFactory,
 	)
 
+	if err := runtimeMgr.InitSecurity(security); err != nil {
+		log.Error("cannot start administrator authentication", "err", err)
+		os.Exit(1)
+	}
 	gin.SetMode(cfg.Server.Mode)
 	router := gin.New()
 	router.Use(gin.Recovery())
-	if len(cfg.Server.TrustedProxies) > 0 {
-		_ = router.SetTrustedProxies(cfg.Server.TrustedProxies)
+	if err := router.SetTrustedProxies(cfg.Server.TrustedProxies); err != nil {
+		log.Error("invalid server.trustedProxies", "err", err)
+		os.Exit(1)
 	}
 
 	// 仅在嵌入了真实前端产物时挂载静态 handler。

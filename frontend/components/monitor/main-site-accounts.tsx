@@ -3,16 +3,12 @@ import { useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type { AccountQuotas, MainSiteAccount } from "@/lib/api-types"
 import type { Group } from "./main-site-status"
-import { QuotaBar, quotaHigh, useAccountQuotas } from "./main-site-quotas"
+import { QuotaBar, quotaHigh, useAccountQuotas, useFiveHourQuery } from "./main-site-quotas"
+import { accountReasons } from "./account-reasons"
 
 const states = {
   available: "可用",
-  limited: "限流",
-  overloaded: "过载",
-  temporary: "临时停调",
-  paused: "已暂停",
-  error: "异常",
-  unavailable: "其他不可用",
+  ...accountReasons,
 } satisfies Record<MainSiteAccount["state"], string>
 
 const pageSize = 8
@@ -24,6 +20,8 @@ export function MainSiteAccountList({ items, included, groups }: {
   items: MainSiteAccount[]; included?: AccountQuotas; groups: Group[]
 }) {
   const quotas = useAccountQuotas(items, included)
+  const manual = useFiveHourQuery()
+  const fiveHour = (item: MainSiteAccount) => manual.resolve(item, quotas.data?.[item.id]?.fiveHour)
   const [forecast, setForecast] = useState(false)
   const [search, setSearch] = useState("")
   const [platform, setPlatform] = useState("")
@@ -51,9 +49,15 @@ export function MainSiteAccountList({ items, included, groups }: {
   const pages = Math.max(1, Math.ceil(matches.length / pageSize))
   const current = Math.min(page, pages)
   const start = (current - 1) * pageSize
+  const visible = matches.slice(start, start + pageSize)
+  const quotaStatus = quotas.error ? "failed" : quotas.data ? "ready" : "loading"
+  const missingQuota = quotaStatus === "ready" && visible.some(item => {
+    const quota = quotas.data?.[item.id]
+    return !fiveHour(item) || !quota?.sevenDay
+  })
   const highCount = matches.filter(item => {
     const quota = quotas.data?.[item.id]
-    return quotaHigh(quota?.fiveHour) || quotaHigh(quota?.sevenDay)
+    return quotaHigh(fiveHour(item)) || quotaHigh(quota?.sevenDay)
   }).length
   const filtered = !!(search || platform || status)
   function reset() {
@@ -93,6 +97,8 @@ export function MainSiteAccountList({ items, included, groups }: {
     {quotas.error && <p role="status" className="account-warning">
       {quotas.error} <Button type="button" variant="link" size="sm" onClick={quotas.refetch}>重试</Button>
     </p>}
+    {manual.dialog}
+    {missingQuota && <p className="u299-note">“未提供”表示主站账号列表没有返回该时段的用量。Hub 不会自动查询单个账号。</p>}
     {forecast && <p className="u299-note">按本窗口截至采样时的平均用量估算，虚线表示预计新增用量。</p>}
     {!matches.length ? <p role="status" className="account-empty">
       {items.length ? "没有匹配的账号，请调整筛选条件。" : "当前凭据下暂无可见账号。"}
@@ -103,19 +109,29 @@ export function MainSiteAccountList({ items, included, groups }: {
         <th scope="col">额度用量 · 5 小时 / 7 天</th>
         <th scope="col">当前状态</th><th scope="col">限制到期</th>
       </tr></thead>
-      <tbody>{matches.slice(start, start + pageSize).map(item => <tr key={item.id}>
+      <tbody>{visible.map(item => {
+        const five = fiveHour(item)
+        const weekly = quotas.data?.[item.id]?.sevenDay
+        const fiveLimited = item.state === "limited" && item.until && five?.resetAt && five.percent >= 100
+          && Date.parse(five.resetAt) > Date.now() && Math.abs(Date.parse(five.resetAt) - Date.parse(item.until)) <= 60000
+          && !(weekly && weekly.percent >= 100 && (!weekly.resetAt || Date.parse(weekly.resetAt) > Date.now()))
+        return <tr key={item.id}>
         <td className="account-name"><bdi>{item.name || "未命名账号"}</bdi> <small>#{item.id}</small></td>
         <td className="account-platform">{item.platform || "—"}</td>
         <td className="account-group">{item.group || "—"}</td>
         <td className="account-quotas"><div className="u299-ls">
-          <QuotaBar hours={5} usage={quotas.data?.[item.id]?.fiveHour} forecast={forecast} loading={!quotas.data && !quotas.error} />
-          <QuotaBar hours={168} usage={quotas.data?.[item.id]?.sevenDay} forecast={forecast} loading={!quotas.data && !quotas.error} />
+          <QuotaBar hours={5} usage={five} forecast={forecast} status={quotaStatus}
+            action={item.canQueryFiveHour && <Button type="button" className="five-hour-query" size="sm" variant="link"
+              disabled={manual.busy !== null} onClick={() => manual.query(item)} aria-label={"查 5h · 账号 #" + item.id}>
+              {manual.busy === item.id ? "查询中…" : "查 5h"}
+            </Button>} />
+          <QuotaBar hours={168} usage={weekly} forecast={forecast} status={quotaStatus} />
         </div></td>
-        <td className="account-state"><span className="reason-state" data-state={item.state}>{states[item.state]}</span></td>
+        <td className="account-state"><span className="reason-state" data-state={item.state}>{fiveLimited ? "5h 限流中" : states[item.state]}</span></td>
         <td className="account-end">{item.until
           ? <time dateTime={item.until} title={new Date(item.until).toLocaleString("zh-CN")}>{localTime.format(new Date(item.until))}</time>
           : "—"}</td>
-      </tr>)}</tbody>
+      </tr>})}</tbody>
     </table>}
     {pages > 1 && <nav aria-label="账号列表分页" className="u449-nav account-pager">
       <Button type="button" variant="ghost" size="sm" disabled={current === 1} onClick={() => setPage(current - 1)}>上一页</Button>

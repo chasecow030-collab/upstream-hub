@@ -180,6 +180,10 @@ button:focus-visible, [data-ux-button]:focus-visible {
 .account-count .u426-n { color: var(--tone); }
 .account-count .u426-n[data-empty="true"] { color: var(--ux-danger); }
 .account-count .u426-n span { color: var(--ux-ink-3); font-size: .72em; font-weight: 500; }
+.account-count small { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 10px; }
+.account-count small [data-state] { max-width: 100%; }
+.account-count small :is([data-state="limited"], [data-state="overloaded"], [data-state="temporary"]) { color: var(--ux-warn); }
+.account-count small [data-state="error"] { color: var(--ux-danger); }
 .account-count a::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
 .account-count a:hover::after { background: color-mix(in srgb, var(--ux-mint) 6%, transparent); }
 .account-count a:focus-visible::after { outline: 2px solid var(--ux-accent); }

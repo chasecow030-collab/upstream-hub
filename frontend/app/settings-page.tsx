@@ -29,6 +29,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { TwoFactorSettings } from "@/components/auth/two-factor-settings";
 import { CaptchaFormDialog } from "@/components/monitor/captcha-form-dialog";
 import { NotificationFormDialog } from "@/components/monitor/notification-form-dialog";
 import { apiFetch } from "@/lib/api";
@@ -77,6 +78,7 @@ export default function SettingsPage() {
   const [form, setForm] = useState<SystemConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [configSavedPendingApply, setConfigSavedPendingApply] = useState(false);
   const [testingProxy, setTestingProxy] = useState(false);
   const [checkingVersion, setCheckingVersion] = useState(false);
@@ -209,6 +211,10 @@ export default function SettingsPage() {
   }
 
   async function handleSave() {
+    if (twoFactorEnabled && !form?.auth.enabled) {
+      toast.error("请先关闭双重认证，再停用登录鉴权");
+      return;
+    }
     setSaving(true);
     try {
       await apiFetch("/settings/config", {
@@ -216,6 +222,10 @@ export default function SettingsPage() {
         body: JSON.stringify(form),
       });
       toast.success("已写入配置文件");
+      setForm((previous) => previous && {
+        ...previous,
+        auth: { ...previous.auth, password: "", tokenSecret: "" },
+      });
       setConfigSavedPendingApply(true);
       query.refetch();
       refresh();
@@ -227,6 +237,10 @@ export default function SettingsPage() {
   }
 
   async function handleApply() {
+    if (twoFactorEnabled && !query.data?.config.auth.enabled) {
+      toast.error("双重认证已开启，请先保存启用登录鉴权的配置");
+      return;
+    }
     setApplying(true);
     try {
       const result = await apiFetch<ApplyConfigResult>("/settings/apply", {
@@ -440,7 +454,10 @@ export default function SettingsPage() {
                 <InlineSwitch
                   id="auth-enabled"
                   label="启用登录鉴权"
-                  description="关闭后前端将直接进入系统，不显示登录页。"
+                  description={twoFactorEnabled
+                    ? "双重认证已开启。请先关闭双重认证，再停用登录鉴权。"
+                    : "关闭后前端将直接进入系统，不显示登录页。"}
+                  disabled={twoFactorEnabled && form.auth.enabled}
                   checked={form.auth.enabled}
                   onCheckedChange={(checked) =>
                     setForm((prev) =>
@@ -497,9 +514,12 @@ export default function SettingsPage() {
                 </Field>
                 <Field
                   label="管理员密码"
-                  description="保存后写入配置文件，应用后用于新登录。"
+                  description="留空保留现有密码。新密码在应用配置后生效。"
                 >
                   <Input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="留空不修改"
                     value={form.auth.password}
                     onChange={(e) =>
                       setForm((prev) =>
@@ -515,9 +535,12 @@ export default function SettingsPage() {
                 </Field>
                 <Field
                   label="令牌签名密钥"
-                  description="留空时回退使用安全主密钥。"
+                  description="留空保留现有密钥。未设置时使用安全主密钥。"
                 >
                   <Input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="留空不修改"
                     value={form.auth.tokenSecret}
                     onChange={(e) =>
                       setForm((prev) =>
@@ -535,6 +558,10 @@ export default function SettingsPage() {
                   />
                 </Field>
               </div>
+              <TwoFactorSettings
+                loginEnabled={form.auth.enabled}
+                onEnabledChange={setTwoFactorEnabled}
+              />
             </SectionCard>
 
             <SectionCard
@@ -1517,12 +1544,14 @@ function InlineSwitch({
   label,
   description,
   checked,
+  disabled,
   onCheckedChange,
 }: {
   id: string;
   label: string;
   description: string;
   checked: boolean;
+  disabled?: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
   return (
@@ -1535,7 +1564,7 @@ function InlineSwitch({
           {description}
         </p>
       </div>
-      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} />
+      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} />
     </div>
   );
 }

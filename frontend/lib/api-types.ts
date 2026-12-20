@@ -21,6 +21,7 @@ export interface MainSiteAccount {
   groupId?: string
   state: "available" | "limited" | "overloaded" | "temporary" | "paused" | "error" | "unavailable"
   until?: string
+  canQueryFiveHour?: boolean
 }
 
 export interface MainSiteAccounts {

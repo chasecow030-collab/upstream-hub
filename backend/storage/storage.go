@@ -121,6 +121,8 @@ func AutoMigrate(db *gorm.DB) error {
 	return db.AutoMigrate(
 		&Channel{},
 		&AuthSession{},
+		&AdminSecurity{},
+		&AdminLoginEvent{},
 		&CaptchaConfig{},
 		&RateSnapshot{},
 		&RateChangeLog{},

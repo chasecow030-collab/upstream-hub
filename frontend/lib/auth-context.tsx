@@ -22,7 +22,7 @@ interface AuthContextValue {
   username: string | null
   /** 后端关闭了鉴权（AUTH_ENABLED=false），整套 UI 当作"已登录"渲染。 */
   authDisabled: boolean
-  login: (username: string, password: string) => Promise<void>
+  login: (username: string, password: string, code?: string) => Promise<"challenge" | "authenticated">
   logout: () => void
 }
 
@@ -30,9 +30,9 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 
 interface LoginResponse {
   token?: string
-  expires_at?: number
-  username: string
+  username?: string
   auth_disabled?: boolean
+  requires_2fa?: boolean
 }
 
 interface MeResponse {
@@ -85,20 +85,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null)
   }, [])
 
-  const login = useCallback(async (u: string, p: string) => {
+  const login = useCallback(async (u: string, p: string, code?: string) => {
     const res = await apiFetch<LoginResponse>("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ username: u, password: p }),
+      body: JSON.stringify({ username: u, password: p, code }),
       skipAuthErrorHandler: true,
     })
-    if (res.token) {
-      setToken(res.token)
+    if (res.requires_2fa) return "challenge" as const
+    if (!res.username || (!res.token && !res.auth_disabled)) {
+      throw new Error("登录响应不完整，请重试")
     }
-    if (res.auth_disabled) {
-      setAuthDisabled(true)
-    }
+    setToken(res.token ?? null)
+    setAuthDisabled(Boolean(res.auth_disabled))
     setUsername(res.username)
     setStatus("authenticated")
+    return "authenticated" as const
   }, [])
 
   const logout = useCallback(() => {

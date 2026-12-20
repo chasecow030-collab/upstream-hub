@@ -1,11 +1,11 @@
 // Package auth 提供单管理员登录：账号密码写在 config 里，登录后下发 HMAC-SHA256 签名的短 token。
 //
-// Token 格式："<base64url(payload)>.<base64url(hmac)>"，payload 是 {"sub":"<user>","exp":<unix>}。
-// 服务端无状态，AppSecret 不变的情况下重启 token 仍有效。
+// 双重认证变更后递增会话版本，未启用过的旧部署仍接受原有签名会话。
 package auth
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -25,6 +25,7 @@ type Service struct {
 	password string
 	secret   []byte
 	tokenTTL time.Duration
+	security *Security
 }
 
 // New 构造 Service。secret 推荐 32 字节以上；若为空报错。
@@ -49,18 +50,30 @@ func New(username, password, secret string, ttl time.Duration) (*Service, error)
 
 // claims 是签发到 token payload 里的最小必要字段。
 type claims struct {
-	Sub string `json:"sub"`
-	Exp int64  `json:"exp"`
+	Sub      string `json:"sub"`
+	Exp      int64  `json:"exp"`
+	Revision uint64 `json:"rev,omitempty"`
+	ID       string `json:"jti,omitempty"`
 }
 
 // Login 校验账号密码，返回新的 token 与过期时间。
 func (s *Service) Login(username, password string) (string, time.Time, error) {
-	if subtle.ConstantTimeCompare([]byte(username), []byte(s.username)) != 1 ||
-		subtle.ConstantTimeCompare([]byte(password), []byte(s.password)) != 1 {
-		return "", time.Time{}, errors.New("invalid username or password")
+	return s.LoginWithCode(username, password, "", "")
+}
+
+func (s *Service) credentialsOK(username, password string) bool {
+	userOK := subtle.ConstantTimeCompare([]byte(username), []byte(s.username))
+	passwordOK := subtle.ConstantTimeCompare([]byte(password), []byte(s.password))
+	return userOK&passwordOK == 1
+}
+
+func (s *Service) issue(revision uint64) (string, time.Time, error) {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", time.Time{}, err
 	}
 	expiresAt := time.Now().Add(s.tokenTTL)
-	c := claims{Sub: s.username, Exp: expiresAt.Unix()}
+	c := claims{Sub: s.username, Exp: expiresAt.Unix(), Revision: revision, ID: base64.RawURLEncoding.EncodeToString(id[:])}
 	tok, err := s.sign(c)
 	if err != nil {
 		return "", time.Time{}, err
@@ -90,11 +103,17 @@ func (s *Service) Verify(token string) (string, error) {
 	if err := json.Unmarshal(payload, &c); err != nil {
 		return "", fmt.Errorf("decode claims: %w", err)
 	}
-	if time.Now().Unix() > c.Exp {
+	if time.Now().Unix() >= c.Exp {
 		return "", errors.New("token expired")
 	}
 	if c.Sub != s.username {
 		return "", errors.New("unknown subject")
+	}
+	if s.security != nil {
+		rev, err := s.security.revision()
+		if err != nil || rev != c.Revision {
+			return "", errors.New("session expired")
+		}
 	}
 	return c.Sub, nil
 }

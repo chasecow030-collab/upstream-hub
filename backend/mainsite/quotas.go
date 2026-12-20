@@ -101,6 +101,7 @@ func (row quotaRow) quota() AccountQuota {
 // credentials, notes, error messages and other private account properties.
 type accountRow struct {
 	quotaRow
+	Type        string     `json:"type"`
 	Name        string     `json:"name"`
 	Platform    string     `json:"platform"`
 	GroupIDs    []int64    `json:"group_ids"`
@@ -147,8 +148,7 @@ func readQuotaPage(resp *http.Response) (quotaPage, error) {
 	return result.Data, nil
 }
 
-// LoadQuotas uses stored snapshots only. The active usage endpoints can
-// refresh upstream credentials and write back measurements, so never call them.
+// LoadQuotas uses stored snapshots only. Keep interactive usage queries out of all polls.
 func LoadQuotas(ctx context.Context) (map[int64]AccountQuota, error) {
 	base, key, jwt, err := adminConfig()
 	if err != nil {

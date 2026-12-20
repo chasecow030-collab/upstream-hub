@@ -1,8 +1,10 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/bejix/upstream-hub/backend/auth"
 	"github.com/bejix/upstream-hub/backend/config"
 	"github.com/gin-gonic/gin"
 )
@@ -34,11 +36,14 @@ func registerSettings(g *gin.RouterGroup, d *Deps) {
 }
 
 func getSettingsConfig(c *gin.Context, d *Deps) {
+	c.Header("Cache-Control", "no-store")
 	cfg, err := config.LoadFile(d.Runtime.ConfigPath())
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err)
 		return
 	}
+	cfg.Auth.Password = ""
+	cfg.Auth.TokenSecret = ""
 	c.JSON(http.StatusOK, gin.H{
 		"data": gin.H{
 			"config_path": d.Runtime.ConfigPath(),
@@ -70,13 +75,27 @@ func saveSettingsConfig(c *gin.Context, d *Deps) {
 
 	cfg.App.Title = in.App.Title
 	cfg.App.NotificationPrefix = in.App.NotificationPrefix
+	if in.Auth.Password == "" {
+		in.Auth.Password = cfg.Auth.Password
+	}
+	if in.Auth.TokenSecret == "" {
+		in.Auth.TokenSecret = cfg.Auth.TokenSecret
+	}
+	if in.Auth.Enabled && (in.Auth.Password == "" || in.Auth.Username == "") {
+		fail(c, http.StatusBadRequest, errors.New("启用登录鉴权需要管理员用户名和密码"))
+		return
+	}
 	cfg.Auth = in.Auth
 	cfg.Scheduler = in.Scheduler
 	cfg.Notifications = in.Notifications
 	cfg.Proxy = in.Proxy
 	cfg.Upstream = in.Upstream.WithDefaults()
 
-	if err := config.Save(path, cfg); err != nil {
+	if err := d.Runtime.SaveConfig(cfg); err != nil {
+		if errors.Is(err, auth.ErrAuthRequired) {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
 		fail(c, http.StatusInternalServerError, err)
 		return
 	}
@@ -92,6 +111,10 @@ func saveSettingsConfig(c *gin.Context, d *Deps) {
 func applySettingsConfig(c *gin.Context, d *Deps) {
 	result, err := d.Runtime.ApplyFromFile()
 	if err != nil {
+		if errors.Is(err, auth.ErrAuthRequired) {
+			fail(c, http.StatusBadRequest, err)
+			return
+		}
 		fail(c, http.StatusInternalServerError, err)
 		return
 	}

@@ -110,6 +110,18 @@
 .u299 .u299-lm { position: absolute; right: 0; top: -3px; width: 2px; height: 16px; border-radius: 1px; background: var(--ux-ink-2); }
 .u299 .u299-rw small, .u299 .u299-ov { display: block; margin-top: 5px; font-size: 10.5px; color: var(--ux-ink-3); }
 .u299 .u299-empty { color: var(--ux-ink-3); }
+.u299 .five-hour-query {
+  display: inline-flex;
+  min-height: 24px;
+  height: auto;
+  padding: 0 6px;
+  margin: 1px 0 -3px -6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ux-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .u299 .u299-empty .u299-tr { background: transparent; border: 1px dashed var(--ux-line-2); }
 .u299 .u299-ov { max-height: 0; margin-top: 0; overflow: hidden; font-weight: 800; transition: max-height .3s, margin .3s; }
 .u299.is-fc .u299-ov { max-height: 3.5em; margin-top: 5px; }

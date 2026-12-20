@@ -3,6 +3,8 @@
 
 import { UsersRound, ArrowUpRight, DollarSign, Activity, Wallet, ChartNoAxesCombined } from "lucide-react"
 import { cn } from "@/lib/utils"
+import type { MainSiteAccount } from "@/lib/api-types"
+import { accountReasons } from "./account-reasons"
 import { type MainSiteAccountQuery, useDashboardSummary, useRateChanges } from "@/lib/queries"
 import { money } from "@/lib/format"
 import type { LucideIcon } from "lucide-react"
@@ -19,6 +21,26 @@ function countTodayChanges(changes: { changed_at: string }[]) {
   const startOfDay = new Date()
   startOfDay.setHours(0, 0, 0, 0)
   return changes.filter((c) => new Date(c.changed_at) >= startOfDay).length
+}
+
+function accountSummary({ data, error }: MainSiteAccountQuery) {
+  if (error) return "读取失败，查看详情"
+  if (!data) return "正在读取…"
+  if (!data.total) return "暂无账号"
+  if (data.available === data.total) return "全部可用"
+
+  // Anonymous snapshots contain counts only. Never infer a reason from a missing list.
+  const fallback = (data.total - data.available) + " 个暂不可用"
+  if (data.items?.length !== data.total) return fallback
+  const totals = new Map<MainSiteAccount["state"], number>()
+  for (const { state } of data.items) {
+    if (state !== "available" && !Object.hasOwn(accountReasons, state)) return fallback
+    totals.set(state, (totals.get(state) ?? 0) + 1)
+  }
+  if ((totals.get("available") ?? 0) !== data.available) return fallback
+  return (Object.keys(accountReasons) as (keyof typeof accountReasons)[]).map(state =>
+    totals.has(state) && <span key={state} data-state={state}>{totals.get(state)} 个{accountReasons[state]}</span>
+  )
 }
 
 export function KpiRow({ accounts }: { accounts: MainSiteAccountQuery }) {
@@ -121,9 +143,7 @@ export function KpiRow({ accounts }: { accounts: MainSiteAccountQuery }) {
         <p className="u426-n" aria-live="polite" data-empty={counts?.available === 0 && counts.total > 0}>
           {counts ? <>{counts.available}<span> / {counts.total}</span></> : "—"}
         </p>
-        <small>{accounts.error ? "读取失败，查看详情" : !counts ? "正在读取…"
-          : counts.total === 0 ? "暂无账号" : counts.available === counts.total ? "全部可用"
-          : (counts.total - counts.available) + " 个暂不可用"}</small>
+        <small aria-live="polite">{accountSummary(accounts)}</small>
       </li>
       {kpis.map((k) => (
         <li className="u426-c" key={k.label}>

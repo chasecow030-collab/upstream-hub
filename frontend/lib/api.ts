@@ -29,8 +29,9 @@ export function setToken(token: string | null) {
   }
 }
 
-/** 通知全局已注册的 unauthorizedHandler：清 token 并触发回到登录页。 */
-export function notifyUnauthorized() {
+/** 切换双重认证会轮换令牌，旧请求的 401 不能清除新会话。 */
+export function notifyUnauthorized(requestToken: string | null) {
+  if (getToken() !== requestToken) return
   setToken(null)
   unauthorizedHandler?.()
 }
@@ -69,8 +70,7 @@ export async function apiFetch<T = unknown>(
   const res = await fetch(url, { ...options, headers })
 
   if (res.status === 401 && !options.skipAuthErrorHandler) {
-    setToken(null)
-    unauthorizedHandler?.()
+    notifyUnauthorized(token)
   }
 
   let body: unknown = undefined

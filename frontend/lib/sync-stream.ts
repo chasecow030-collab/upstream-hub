@@ -51,7 +51,7 @@ async function streamSSE(
   })
 
   if (res.status === 401) {
-    notifyUnauthorized()
+    notifyUnauthorized(token)
     throw new Error("未登录或会话已过期")
   }
   if (!res.ok) {

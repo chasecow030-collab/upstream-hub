@@ -1,5 +1,7 @@
 /* Lucian UX/UI Prompt #299 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#299 */
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
+import { useConfirm } from "@/components/ui/confirm-dialog"
+import { toast } from "sonner"
 import { apiFetch } from "@/lib/api"
 import type { AccountQuotas, MainSiteAccount, WindowUsage } from "@/lib/api-types"
 import "./main-site-quotas.css"
@@ -37,6 +39,44 @@ export function useAccountQuotas(items: MainSiteAccount[], included?: AccountQuo
   return { data: included ?? data, error: included ? "" : error, refetch: () => setRetry(n => n + 1) }
 }
 
+// Manual results live on this page only. Never schedule an upstream usage
+// request from an effect, including when a measurement expires.
+export function useFiveHourQuery() {
+  const { confirm, dialog } = useConfirm()
+  const [busy, setBusy] = useState<string | null>(null)
+  const [samples, setSamples] = useState<Record<string, {
+    usage: WindowUsage; expires: number; until?: string
+  }>>({})
+
+  async function query(item: MainSiteAccount) {
+    if (busy || !item.canQueryFiveHour) return
+    if (!await confirm({
+      title: "查询账号 #" + item.id + " 的 5h 用量？",
+      description: "仅查询这个账号一次。主站可能自动更新额度缓存或续期令牌。若要保持主站零改动，请取消。",
+      confirmLabel: "确认查询",
+    })) return
+    setBusy(item.id)
+    try {
+      const usage = await apiFetch<WindowUsage>("/main-site/accounts/" + item.id + "/five-hour", {
+        method: "POST", cache: "no-store", body: JSON.stringify({ confirm: true }),
+      })
+      if (!Number.isFinite(usage?.percent) || usage.percent < 0) throw new Error("没有有效的 5h 用量")
+      setSamples(prev => ({ ...prev, [item.id]: { usage, expires: Date.now() + 300000, until: item.until } }))
+    } catch (err) {
+      toast.error("账号 #" + item.id + " · " + (err instanceof Error ? err.message : "5h 查询失败"))
+    } finally {
+      setBusy(null)
+    }
+  }
+  function resolve(item: MainSiteAccount, listed?: WindowUsage) {
+    if (!item.canQueryFiveHour || (listed && !expired(listed))) return listed
+    const sample = samples[item.id]
+    if (!sample || sample.until !== item.until || Date.now() >= sample.expires) return listed
+    return sample.usage
+  }
+  return { query, resolve, busy, dialog }
+}
+
 function expired(q: WindowUsage) {
   return !!q.resetAt && Date.parse(q.resetAt) <= Date.now()
 }
@@ -59,15 +99,18 @@ function project(q: WindowUsage, hours: number) {
   return { endPercent, hit }
 }
 
-export function QuotaBar({ hours, usage: q, forecast, loading }: {
-  hours: 5 | 168; usage?: WindowUsage; forecast: boolean; loading: boolean
+export function QuotaBar({ hours, usage: q, forecast, status, action }: {
+  hours: 5 | 168; usage?: WindowUsage; forecast: boolean; status: "loading" | "failed" | "ready"
+  action?: ReactNode
 }) {
   const label = hours === 5 ? "5h 限额" : "周额度"
   const [focused, setFocused] = useState(false)
   if (!q || expired(q)) {
+    const message = status === "loading" ? "读取中" : status === "failed" ? "读取失败" : q ? "待更新" : "未提供"
     return <div className="u299-rw u299-empty">
-      <div className="u299-tp">{label}<span>{loading ? "读取中" : q ? "待更新" : "暂无数据"}</span></div>
+      <div className="u299-tp">{label}<span>{message}</span></div>
       <div className="u299-tr" aria-hidden="true" />
+      {action}
     </div>
   }
   const p = Math.min(100, q.percent)

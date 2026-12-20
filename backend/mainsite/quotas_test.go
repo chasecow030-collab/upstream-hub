@@ -51,6 +51,27 @@ func TestQuotaSnapshotsReadOnly(t *testing.T) {
 	}
 }
 
+func TestScopedQuotaRateLimitDoesNotImplyFiveHourUsage(t *testing.T) {
+	const body = `{"code":0,"data":{"total":1,"page":1,"items":[{
+		"id":23,"status":"active","schedulable":true,
+		"rate_limit_reset_at":"2026-12-16T06:00:00Z",
+		"extra":{"codex_usage_updated_at":"2026-12-16T04:00:00Z",
+			"codex_7d_used_percent":21,"codex_7d_reset_at":"2026-12-20T04:00:00Z"}
+	}]}}`
+	page, err := readQuotaPage(&http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))})
+	if err != nil || len(page.Items) != 1 || page.Items[0].RateReset == nil {
+		t.Fatalf("expected one account with a rate limit reset, err %v", err)
+	}
+	q := page.Items[0].quota()
+	if q.FiveHour != nil || q.SevenDay == nil || q.SevenDay.Percent != 21 || q.SevenDay.SampledAt == nil {
+		t.Fatal("a weekly snapshot and rate limit cannot establish 5h usage")
+	}
+	raw, err := json.Marshal(q)
+	if err != nil || strings.Contains(string(raw), "fiveHour") {
+		t.Fatal("missing 5h usage must be omitted")
+	}
+}
+
 func TestQuotaMissingAndCost(t *testing.T) {
 	row := quotaRow{Extra: object{"codex_5h_used_percent": "invalid", "passive_usage_7d_utilization": "NaN"}}
 	if row.window("5h") != nil || row.window("7d") != nil {

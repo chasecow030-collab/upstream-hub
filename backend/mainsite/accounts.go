@@ -25,13 +25,14 @@ type AccountSnapshot struct {
 // Account names can contain personal information. Never pass through errors,
 // credentials, or the original account object.
 type AccountItem struct {
-	ID       int64      `json:"id,string"`
-	Name     string     `json:"name"`
-	Platform string     `json:"platform"`
-	Group    string     `json:"group"`
-	GroupID  int64      `json:"groupId,string,omitempty"`
-	State    string     `json:"state"`
-	Until    *time.Time `json:"until,omitempty"`
+	ID               int64      `json:"id,string"`
+	Name             string     `json:"name"`
+	Platform         string     `json:"platform"`
+	Group            string     `json:"group"`
+	GroupID          int64      `json:"groupId,string,omitempty"`
+	State            string     `json:"state"`
+	Until            *time.Time `json:"until,omitempty"`
+	CanQueryFiveHour bool       `json:"canQueryFiveHour,omitempty"`
 }
 
 type accountAvailability struct {
@@ -242,6 +243,7 @@ func accountsFromList(ctx context.Context, base, key, jwt string, includeDetails
 			item := AccountItem{
 				ID: row.ID, Name: strings.TrimSpace(row.Name), Platform: strings.TrimSpace(row.Platform),
 				State: state, Until: until,
+				CanQueryFiveHour: supportsFiveHourQuery(base, key) && strings.EqualFold(row.Platform, "openai") && strings.EqualFold(row.Type, "oauth"),
 			}
 			if len(row.GroupIDs) > 0 && row.GroupIDs[0] > 0 {
 				item.GroupID = row.GroupIDs[0]
