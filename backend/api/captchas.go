@@ -1,7 +1,10 @@
 package api
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/bejix/upstream-hub/backend/captcha"
 	"github.com/bejix/upstream-hub/backend/config"
@@ -46,19 +49,49 @@ type captchaInput struct {
 	ProxyEnabled bool                        `json:"proxy_enabled"`
 }
 
+func validateCaptchaType(t storage.CaptchaProviderType) error {
+	switch t {
+	case storage.CaptchaCapSolver,
+		storage.CaptchaTwoCaptcha,
+		storage.CaptchaAntiCaptcha,
+		storage.CaptchaYesCaptcha,
+		storage.CaptchaCapMonster:
+		return nil
+	default:
+		return fmt.Errorf("unsupported captcha provider: %s", t)
+	}
+}
+
 func createCaptcha(c *gin.Context, d *Deps) {
 	var in captchaInput
 	if err := c.ShouldBindJSON(&in); err != nil {
 		fail(c, http.StatusBadRequest, err)
 		return
 	}
-	key, err := d.Cipher.Encrypt(in.APIKey)
+	if err := validateCaptchaType(in.Type); err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		fail(c, http.StatusBadRequest, errors.New("配置名不能为空"))
+		return
+	}
+	apiKey := in.APIKey
+	if in.Type == storage.CaptchaCapMonster {
+		apiKey = strings.TrimSpace(apiKey)
+		if apiKey == "" {
+			fail(c, http.StatusBadRequest, errors.New("请填写有效的 API Key"))
+			return
+		}
+	}
+	key, err := d.Cipher.Encrypt(apiKey)
 	if err != nil {
 		fail(c, http.StatusInternalServerError, err)
 		return
 	}
 	cfg := &storage.CaptchaConfig{
-		Name:         in.Name,
+		Name:         name,
 		Type:         in.Type,
 		APIKeyCipher: key,
 		Endpoint:     in.Endpoint,
@@ -112,19 +145,34 @@ func updateCaptcha(c *gin.Context, d *Deps) {
 		fail(c, http.StatusBadRequest, err)
 		return
 	}
-	cfg.Name = in.Name
+	if err := validateCaptchaType(in.Type); err != nil {
+		fail(c, http.StatusBadRequest, err)
+		return
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		fail(c, http.StatusBadRequest, errors.New("配置名不能为空"))
+		return
+	}
+	cfg.Name = name
 	cfg.Type = in.Type
 	cfg.Endpoint = in.Endpoint
 	cfg.Extra = in.Extra
 	cfg.Enabled = in.Enabled
 	cfg.ProxyEnabled = in.ProxyEnabled
 	if in.APIKey != "" {
-		key, err := d.Cipher.Encrypt(in.APIKey)
-		if err != nil {
-			fail(c, http.StatusInternalServerError, err)
-			return
+		apiKey := in.APIKey
+		if in.Type == storage.CaptchaCapMonster {
+			apiKey = strings.TrimSpace(apiKey)
 		}
-		cfg.APIKeyCipher = key
+		if apiKey != "" {
+			key, err := d.Cipher.Encrypt(apiKey)
+			if err != nil {
+				fail(c, http.StatusInternalServerError, err)
+				return
+			}
+			cfg.APIKeyCipher = key
+		}
 	}
 	if err := d.Captchas.Update(cfg); err != nil {
 		fail(c, http.StatusInternalServerError, err)

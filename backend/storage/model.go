@@ -86,6 +86,7 @@ const (
 	CaptchaTwoCaptcha  CaptchaProviderType = "2captcha"
 	CaptchaAntiCaptcha CaptchaProviderType = "anticaptcha"
 	CaptchaYesCaptcha  CaptchaProviderType = "yescaptcha"
+	CaptchaCapMonster  CaptchaProviderType = "capmonster"
 )
 
 // CaptchaConfig 打码平台配置。APIKeyCipher 加密保存，Extra 存放各平台差异化 JSON。
@@ -96,14 +97,16 @@ type CaptchaConfig struct {
 	APIKeyCipher string              `gorm:"size:1024" json:"-"`
 	Endpoint     string              `gorm:"size:512" json:"endpoint,omitempty"`
 	Extra        string              `gorm:"type:text" json:"extra,omitempty"`
-	Enabled      bool                `gorm:"default:true" json:"enabled"`
-	ProxyEnabled bool                `gorm:"default:false" json:"proxy_enabled"`
-	LastBalance  *float64            `json:"last_balance,omitempty"`
-	BalanceUnit  string              `gorm:"size:32" json:"balance_unit,omitempty"`
-	BalanceAt    *time.Time          `json:"balance_at,omitempty"`
-	BalanceError string              `gorm:"type:text" json:"balance_error,omitempty"`
-	CreatedAt    time.Time           `json:"created_at"`
-	UpdatedAt    time.Time           `json:"updated_at"`
+	// 不设置 default:true：GORM 会把带默认值的 bool 零值 false 当成“未填写”
+	// 并在 INSERT 时回填成 true。新记录默认禁用，启用必须由调用方显式传入。
+	Enabled      bool       `gorm:"not null" json:"enabled"`
+	ProxyEnabled bool       `gorm:"default:false" json:"proxy_enabled"`
+	LastBalance  *float64   `json:"last_balance,omitempty"`
+	BalanceUnit  string     `gorm:"size:32" json:"balance_unit,omitempty"`
+	BalanceAt    *time.Time `json:"balance_at,omitempty"`
+	BalanceError string     `gorm:"type:text" json:"balance_error,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 func (CaptchaConfig) TableName() string { return "captcha_configs" }

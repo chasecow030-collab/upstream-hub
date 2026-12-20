@@ -81,6 +81,9 @@ func RefreshBalance(ctx context.Context, repo *storage.Captchas, cipher *crypto.
 }
 
 func RefreshBalanceWithProxy(ctx context.Context, repo *storage.Captchas, cipher *crypto.Cipher, cfg *storage.CaptchaConfig, proxyCfg config.ProxyConfig) (*storage.CaptchaConfig, error) {
+	if cfg == nil {
+		return nil, errors.New("captcha config is nil")
+	}
 	apiKey, err := cipher.Decrypt(cfg.APIKeyCipher)
 	if err != nil {
 		return cfg, err
@@ -150,6 +153,8 @@ func balanceEndpoint(cfg *storage.CaptchaConfig) (string, string, error) {
 		return "https://api.anti-captcha.com", "usd", nil
 	case storage.CaptchaYesCaptcha:
 		return "https://api.yescaptcha.com", "points", nil
+	case storage.CaptchaCapMonster:
+		return "https://api.capmonster.cloud", "usd", nil
 	default:
 		return "", "", fmt.Errorf("unknown captcha provider: %s", cfg.Type)
 	}

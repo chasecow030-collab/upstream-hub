@@ -39,6 +39,7 @@ import { useTriggerRefresh } from "@/lib/refresh-context"
 import { channelTypeLabel, dateTime, decimal, money, relativeTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { CaptchaFormDialog } from "@/components/monitor/captcha-form-dialog"
+import { captchaLabels } from "@/lib/captcha-providers"
 import { NotificationFormDialog } from "@/components/monitor/notification-form-dialog"
 import type { LucideIcon } from "lucide-react"
 import type {
@@ -491,13 +492,6 @@ export function UpstreamAnnouncements() {
   )
 }
 
-const captchaTypeLabel: Record<string, string> = {
-  capsolver: "CapSolver",
-  "2captcha": "2Captcha",
-  anticaptcha: "AntiCaptcha",
-  yescaptcha: "YesCaptcha",
-}
-
 export function CaptchaStatus() {
   const { data, loading } = useCaptchaConfigs()
   const refresh = useTriggerRefresh()
@@ -577,7 +571,7 @@ export function CaptchaStatus() {
                   />
                   <span className="truncate text-sm font-medium text-foreground">{p.name}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {captchaTypeLabel[p.type] ?? p.type}
+                    {captchaLabels[p.type] ?? p.type}
                   </span>
                   <span className="shrink-0 text-xs font-medium text-foreground">
                     {formatCaptchaBalance(p)}
@@ -610,6 +604,7 @@ export function CaptchaStatus() {
                     className="h-7 w-7"
                     disabled={busy === p.id}
                     onClick={() => handleRefreshBalance(p)}
+                    title="刷新余额"
                   >
                     <RefreshCw className={cn("size-3.5", busy === p.id ? "animate-spin" : "")} />
                   </Button>
@@ -621,6 +616,7 @@ export function CaptchaStatus() {
                       setEditing(p)
                       setOpen(true)
                     }}
+                    title="编辑"
                   >
                     <Pencil className="size-3.5" />
                   </Button>
@@ -630,6 +626,7 @@ export function CaptchaStatus() {
                     className="h-7 w-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
                     disabled={busy === p.id}
                     onClick={() => handleDelete(p)}
+                    title="删除"
                   >
                     <Trash2 className="size-3.5" />
                   </Button>

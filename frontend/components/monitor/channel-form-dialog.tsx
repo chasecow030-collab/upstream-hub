@@ -115,6 +115,7 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
   const [error, setError] = useState<string | null>(null)
   const refresh = useTriggerRefresh()
   const captchas = useCaptchaConfigs(open)
+  const availableCaptchas = (captchas.data ?? []).filter(c => c.enabled)
 
   // 打开 / 切换目标渠道时重置表单。
   useEffect(() => {
@@ -558,16 +559,14 @@ export function ChannelFormDialog({ open, onOpenChange, channel }: ChannelFormDi
                     <SelectTrigger id="captcha-config" className="w-full">
                       <SelectValue
                         placeholder={
-                          captchas.data && captchas.data.length > 0
+                          availableCaptchas.length > 0
                             ? "选择 provider"
                             : "先到底部 [验证码服务] 卡片新增"
                         }
                       />
                     </SelectTrigger>
                     <SelectContent>
-                      {(captchas.data ?? [])
-                        .filter((c) => c.enabled)
-                        .map((c) => (
+                      {availableCaptchas.map((c) => (
                           <SelectItem key={c.id} value={String(c.id)}>
                             {c.name}
                           </SelectItem>

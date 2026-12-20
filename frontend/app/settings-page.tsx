@@ -32,6 +32,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { CaptchaFormDialog } from "@/components/monitor/captcha-form-dialog";
 import { NotificationFormDialog } from "@/components/monitor/notification-form-dialog";
 import { apiFetch } from "@/lib/api";
+import { captchaLabels } from "@/lib/captcha-providers";
 import { useTriggerRefresh } from "@/lib/refresh-context";
 import type {
   AppVersion,
@@ -1324,7 +1325,7 @@ export default function SettingsPage() {
             ) : !captchas.data || captchas.data.length === 0 ? (
               <EmptyPanel
                 title="还没有验证码服务"
-                description="如果某些渠道登录需要 Turnstile 验证，在这里接入 CapSolver、2Captcha 等服务。"
+                description="如果某些渠道登录需要 Turnstile 验证，在这里接入 CapSolver、2Captcha、CapMonster Cloud 等服务。"
               />
             ) : (
               <div className="space-y-3">
@@ -1392,6 +1393,7 @@ export default function SettingsPage() {
                           variant="ghost"
                           disabled={busyCaptchaID === item.id}
                           onClick={() => handleRefreshCaptchaBalance(item)}
+                          title="刷新余额"
                         >
                           <RefreshCw
                             className={cn(
@@ -1407,6 +1409,7 @@ export default function SettingsPage() {
                             setEditingCaptcha(item);
                             setCaptchaOpen(true);
                           }}
+                          title="编辑"
                         >
                           <PencilLine className="size-4" />
                         </Button>
@@ -1416,6 +1419,7 @@ export default function SettingsPage() {
                           className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                           disabled={busyCaptchaID === item.id}
                           onClick={() => handleDeleteCaptcha(item)}
+                          title="删除"
                         >
                           <Trash2 className="size-4" />
                         </Button>
@@ -1644,13 +1648,7 @@ function typeLabel(type: NotificationChannelType) {
 }
 
 function captchaLabel(type: CaptchaConfig["type"]) {
-  const map: Record<CaptchaConfig["type"], string> = {
-    capsolver: "CapSolver",
-    "2captcha": "2Captcha",
-    anticaptcha: "AntiCaptcha",
-    yescaptcha: "YesCaptcha",
-  };
-  return map[type] ?? type;
+  return captchaLabels[type] ?? type;
 }
 
 function formatCaptchaBalance(item: CaptchaConfig) {

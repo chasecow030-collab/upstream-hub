@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import type { CaptchaConfig, CaptchaProviderType } from "@/lib/api-types"
+import { captchaLabels } from "@/lib/captcha-providers"
 import { apiFetch } from "@/lib/api"
 import { useTriggerRefresh } from "@/lib/refresh-context"
 
@@ -57,45 +58,40 @@ export function CaptchaFormDialog({ open, onOpenChange, config }: CaptchaFormDia
   const refresh = useTriggerRefresh()
 
   useEffect(() => {
-    if (open) {
-      setForm(initialState(config))
-      setError(null)
-    }
+    setForm(initialState(config))
+    setError(null)
   }, [open, config])
 
   const isEdit = !!config
+  const types = Object.keys(captchaLabels) as CaptchaProviderType[]
+
+  function changeType(type: CaptchaProviderType) {
+    if (type === form.type) return
+    setError(null)
+    setForm({ ...form, type, api_key: "", endpoint: "" })
+  }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setError(null)
     setSubmitting(true)
     try {
-      const body: Record<string, unknown> = {
-        name: form.name,
+      const name = form.name.trim()
+      const key = form.api_key.trim()
+      if (!name) throw new Error("请填写配置名")
+      if (!key && !isEdit) throw new Error("请填写有效的 API Key")
+      const body = {
+        name,
         type: form.type,
+        api_key: key || undefined,
         endpoint: form.endpoint,
         enabled: form.enabled,
         proxy_enabled: form.proxy_enabled,
       }
-      if (form.api_key) body.api_key = form.api_key
-      if (isEdit) {
-        if (!form.api_key && !config!.id) {
-          // shouldn't happen, defensive
-          throw new Error("缺少 API Key")
-        }
-        await apiFetch(`/captcha-configs/${config!.id}`, {
-          method: "PUT",
-          body: JSON.stringify(body),
-        })
-      } else {
-        if (!form.api_key) {
-          throw new Error("新建时必须填写 API Key")
-        }
-        await apiFetch(`/captcha-configs`, {
-          method: "POST",
-          body: JSON.stringify(body),
-        })
-      }
+      await apiFetch(config ? `/captcha-configs/${config.id}` : "/captcha-configs", {
+        method: config ? "PUT" : "POST",
+        body: JSON.stringify(body),
+      })
       onOpenChange(false)
       refresh()
     } catch (e) {
@@ -112,6 +108,7 @@ export function CaptchaFormDialog({ open, onOpenChange, config }: CaptchaFormDia
     capsolver: { key: "CapSolver clientKey", endpoint: "https://api.capsolver.com（留空走默认）" },
     anticaptcha: { key: "Anti-Captcha clientKey", endpoint: "https://api.anti-captcha.com（留空走默认）" },
     yescaptcha: { key: "YesCaptcha clientKey", endpoint: "https://api.yescaptcha.com（留空走默认）" },
+    capmonster: { key: "CapMonster Cloud clientKey", endpoint: "https://api.capmonster.cloud（留空走默认）" },
   }
 
   return (
@@ -129,7 +126,7 @@ export function CaptchaFormDialog({ open, onOpenChange, config }: CaptchaFormDia
             <Label htmlFor="captcha-name">配置名</Label>
             <Input
               id="captcha-name"
-              placeholder="例如：CapSolver-主账号"
+              placeholder={`例如 ${captchaLabels[form.type]}-主账号`}
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               required
@@ -141,17 +138,16 @@ export function CaptchaFormDialog({ open, onOpenChange, config }: CaptchaFormDia
             <Label htmlFor="captcha-type">平台</Label>
             <Select
               value={form.type}
-              onValueChange={(v) => setForm({ ...form, type: v as CaptchaProviderType })}
+              onValueChange={(v) => changeType(v as CaptchaProviderType)}
               disabled={submitting}
             >
               <SelectTrigger id="captcha-type" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="2captcha">2Captcha</SelectItem>
-                <SelectItem value="capsolver">CapSolver</SelectItem>
-                <SelectItem value="anticaptcha">AntiCaptcha</SelectItem>
-                <SelectItem value="yescaptcha">YesCaptcha</SelectItem>
+                {types.map((t) => (
+                  <SelectItem key={t} value={t}>{captchaLabels[t]}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -163,13 +159,15 @@ export function CaptchaFormDialog({ open, onOpenChange, config }: CaptchaFormDia
             <Input
               id="captcha-key"
               type="password"
+              autoComplete="new-password"
+              spellCheck={false}
               placeholder={placeholders[form.type].key}
               value={form.api_key}
               onChange={(e) => setForm({ ...form, api_key: e.target.value })}
               required={!isEdit}
               disabled={submitting}
             />
-            <p className="text-[11px] text-muted-foreground">{"从打码平台后台获取，加密存储后不会回显。"}</p>
+            <p className="text-[11px] text-muted-foreground">保存后不会显示密钥原文，请自行妥善保管。</p>
           </div>
 
           <div className="space-y-1.5">
